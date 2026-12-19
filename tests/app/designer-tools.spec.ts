@@ -100,3 +100,24 @@ test('what DHQA does itself is marked on the page but never read back as page te
   await rig.app.evaluate(() => (globalThis as any).dhqa.control.clearMark())
   expect(await marks()).toBe(0)
 })
+
+test('recording notices a choice even when the option never gets a click', async ({ rig }) => {
+  await rig.open('/lightning.html')
+  await rig.act({ action: 'click', target: button('New') })
+  await rig.act({ action: 'wait_for', target: box('Last Name') })
+  await rig.app.evaluate(() => (globalThis as any).dhqa.control.startWatching())
+  await rig.app.evaluate(async () => {
+    const { tabs } = (globalThis as any).dhqa
+    const wc = tabs.webContents(tabs.activeId())
+    const p = await wc.executeJavaScript(`(() => { const r = document.querySelector('[data-label=Salutation]').shadowRoot.querySelector('button').getBoundingClientRect(); return { x: Math.round(r.x + 8), y: Math.round(r.y + 5) } })()`)
+    for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) wc.sendInputEvent({ type, button: 'left', clickCount: 1, ...p })
+  })
+  await settle()
+  await rig.app.evaluate(async () => {
+    const { tabs } = (globalThis as any).dhqa
+    const wc = tabs.webContents(tabs.activeId())
+    const p = await wc.executeJavaScript(`(() => { const r = document.querySelector('[data-label=Salutation]').shadowRoot.querySelector('[role=option]').getBoundingClientRect(); return { x: Math.round(r.x + 8), y: Math.round(r.y + 5) } })()`)
+    for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) wc.sendInputEvent({ type, button: 'left', clickCount: 1, ...p })
+  })
+  await expect.poll(() => recorded(rig)).toEqual([['select_option', 'Salutation', 'Open']])
+})

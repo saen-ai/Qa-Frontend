@@ -239,3 +239,16 @@ test('stop ends a run from the bar', async ({ desk }) => {
   await result(ui, 'Stopped.')
   await expect(ui.locator('.activity')).toHaveCount(0)
 })
+
+test('running a step while picking cancels the pick instead of getting stuck', async ({ desk }) => {
+  const { ui } = desk
+  await approve(ui)
+  await create(ui)
+  await add(ui, 'Click', { Control: 'New' })
+  await ui.getByRole('button', { name: 'Pick on page' }).click()
+  await expect(ui.locator('.activity')).toContainText('Click something on the page')
+  await ui.waitForTimeout(400)
+  await ui.getByRole('button', { name: 'Run only step 1' }).click()
+  await expect(ui.locator('.step[data-state=passed]')).toHaveCount(1)
+  await expect(ui.locator('.activity')).toHaveCount(0)
+})

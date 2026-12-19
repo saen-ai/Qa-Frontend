@@ -30,6 +30,8 @@
       if (kind === 'picklist') {
         box.onclick = () => { list.hidden = false }
         list.onclick = (e) => { box.textContent = e.target.textContent; list.hidden = true }
+        // Some lists choose as soon as the mouse goes down, so no click ever reaches the option.
+        if (label === 'Salutation') list.onmousedown = (e) => { box.textContent = e.target.textContent; list.hidden = true }
       }
       if (kind === 'lookup') {
         // Like Salesforce: opens only for real clicks and keys, offers a search first, and finds a new record a little late.
@@ -64,7 +66,7 @@
     d.innerHTML = `<x-field data-label="Last Name" data-required="1"></x-field><x-field data-label="Company"></x-field>
       <x-field data-label="Status" data-kind="picklist"></x-field><x-field data-label="Rating" data-kind="native"></x-field>
       <x-field data-label="Account" data-kind="lookup"></x-field><x-field data-label="Close Date" data-kind="date"></x-field>
-      <x-field data-label="Do Not Call" data-kind="checkbox"></x-field><button>Save</button>`
+      <x-field data-label="Do Not Call" data-kind="checkbox"></x-field><x-field data-label="Salutation" data-kind="picklist"></x-field><button>Save</button>`
     app.append(d)
     const [last, company, status, rating, account, date, dnc] = d.querySelectorAll('x-field')
     d.querySelector(':scope > button').onclick = () => {

@@ -121,6 +121,18 @@ export function record(binding: string, stopEvent: string): void {
     typing = null
     send({ kind: 'type', ...what, value: valueOf(el) ?? '', password: isPassword(el) })
   }
+  // Some lists choose on mouse-down or from the keyboard, so no option is ever clicked. Watch what the list shows instead.
+  let choosing: { el: Element; what: ReturnType<typeof describe>; shown: string; timer: number } | null = null
+  const shownIn = (el: Element) => tidy((el as HTMLElement).innerText ?? '')
+  const noticeChoice = () => {
+    if (!choosing?.el.isConnected) return
+    const { el, what } = choosing
+    const now = shownIn(el)
+    if (!now || now === choosing.shown) return
+    choosing.shown = now
+    send({ kind: 'select', ...what, value: now })
+  }
+  const stopChoosing = () => { noticeChoice(); if (choosing) clearInterval(choosing.timer); choosing = null }
   const input = (e: Event) => {
     const el = at(e)
     if (!e.isTrusted || !el) return
@@ -138,6 +150,8 @@ export function record(binding: string, stopEvent: string): void {
     const what = describe(control)
     const isField = control instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'reset', 'image'].includes(control.type)
     flush()
+    if (what.role !== 'option') stopChoosing()
+    if (what.role === 'combobox' && !isField) choosing = { el: control, what, shown: shownIn(control), timer: window.setInterval(noticeChoice, 100) }
     if (!isField && !['textbox', 'searchbox'].includes(what.role)) send({ kind: 'click', ...what })
   }
   const key = (e: KeyboardEvent) => {
@@ -149,6 +163,7 @@ export function record(binding: string, stopEvent: string): void {
   }
   const stop = () => {
     flush()
+    stopChoosing()
     window.removeEventListener('input', input, true)
     window.removeEventListener('click', click, true)
     window.removeEventListener('keydown', key, true)

@@ -21,3 +21,8 @@ test('Enter, clicks and numbered controls', () => {
   expect(short(steps)).toEqual([['press_key', null, 'Enter'], ['click', 'Save', null]])
   expect(steps[1]).toMatchObject({ id: 'r2', target: { nth: 1 } })
 })
+test('a noticed choice replaces the click that opened the list, and is not added twice', () => {
+  const chosen = { kind: 'select' as const, ...list, value: 'Acme' }
+  expect(short(record({ kind: 'click', ...list }, chosen))).toEqual([['select_option', 'Account', 'Acme']])
+  expect(short(record({ kind: 'click', ...list }, { kind: 'click', role: 'option', name: 'Acme' }, chosen))).toEqual([['select_option', 'Account', 'Acme']])
+})

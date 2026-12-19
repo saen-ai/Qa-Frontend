@@ -102,6 +102,7 @@ export function startWorkbench(tabs: Tabs, dataDir: string, send: (channel: stri
   })
   answer('runs:start', async ({ workflowId, inputs, from, to }: RunRequest) => {
     if (recording) throw new Error('Stop recording first.')
+    if (picking) control.cancelPick()
     const { workflow, library, problems } = await backend.request<RunPlan>('GET', `/workflows/${workflowId}/plan`)
     const isPartial = !!(from || to)
     if (problems.length && !isPartial) throw new Error(`Fix this first: ${problems.join('. ')}.`)
@@ -136,6 +137,7 @@ export function startWorkbench(tabs: Tabs, dataDir: string, send: (channel: stri
   })
   ipcMain.on('pick:cancel', () => control.cancelPick())
   answer('record:start', async () => {
+    if (picking) control.cancelPick()
     control.allow()
     await control.startWatching()
     recording = true

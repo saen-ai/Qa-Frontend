@@ -15,6 +15,8 @@ export function addEvent(steps: Step[], e: PageEvent, secretName: string): Step[
     while (last()?.action === 'type' && sameField(last(), e)) list.pop() // still typing in the same field
     add({ action: 'type', target, value: e.password ? `{{secret.${secretName}}}` : e.value })
   } else if (e.kind === 'select') {
+    // The click that opened the list, or the same choice noticed twice, is part of this one step.
+    while (sameField(last(), e) && ['click', 'select_option'].includes(last()!.action)) list.pop()
     add({ action: 'select_option', target, value: e.value })
   } else if (e.kind === 'enter') {
     add({ action: 'press_key', value: 'Enter' })
