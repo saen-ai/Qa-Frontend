@@ -52,6 +52,11 @@ export const workflows = [
     [input('opportunity_name', 'DHQA Deal'), input('account_name', 'DHQA Account'), input('stage', 'Prospecting'), input('close_date', '12/31/2027')],
     [step.run('create_account', { account_name: '{{input.account_name}}' }), step.open('/lightning/o/Opportunity/new'), step.type('Opportunity Name', DEAL), step.choose('Account Name', ACCOUNT),
       step.type('Close Date', '{{input.close_date}}'), step.choose('Stage', '{{input.stage}}'), step.click('Save'), step.address('/view'), step.save('opportunity_url'), step.reload(),
-      step.shows(DEAL), step.shows(ACCOUNT), ...openEdit, step.field('combobox', 'Stage', '{{input.stage}}'), step.field('textbox', 'Close Date', '{{input.close_date}}'), step.click('Cancel')])
+      step.shows(DEAL), step.shows(ACCOUNT), ...openEdit, step.field('combobox', 'Stage', '{{input.stage}}'), step.field('textbox', 'Close Date', '{{input.close_date}}'), step.click('Cancel')]),
+  // Recorded by the owner, then finished: the Salutation choice, a name that differs every run, and the checks.
+  workflow('full_journy_', 'Creates a Lead with a salutation, phone and email, and checks it saved.', '/lightning/o/Lead/list', [],
+    [step.click('New'), step.choose('Salutation', 'Mr.'), step.type('First Name', 'test001'), step.type('Last Name', 'khana {{unique}}'), step.type('Company', 'test001pvtltd'),
+      step.type('Phone', '50682736572617368'), step.type('Email', 'test`2testing{{unique}}@gmail.com'), step.click('Save'), step.address('/view'), step.reload(),
+      step.shows('Mr. test001 khana {{unique}}')])
 ]
 export { box, button, input, NAME, step, workflow }
