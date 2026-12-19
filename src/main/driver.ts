@@ -92,22 +92,40 @@ export class PageDriver {
 
   async select(t: Target, value: string, ms = DEFAULT_MS): Promise<void> {
     const missing = `"${value}" is not an option in ${describe(t)}.`
-    let native = false
-    await this.using(t, ms, async (el, left) => {
-      const kind = await el.evaluate((node) => node instanceof HTMLSelectElement ? 'native' : node instanceof HTMLInputElement && !node.readOnly ? 'lookup' : 'list')
-      native = kind === 'native'
+    const end = Date.now() + ms
+    let kind = ''
+    const open = () => this.using(t, Math.max(500, end - Date.now()), async (el, left) => {
+      kind = await el.evaluate((node) => node instanceof HTMLSelectElement ? 'native' : node instanceof HTMLInputElement && !node.readOnly ? 'lookup' : 'list')
       if (kind === 'native') await el.selectOption({ label: value }, { timeout: left })
-      else if (kind === 'lookup') await el.fill(value, { timeout: left })
       else await el.click({ timeout: left })
+      if (kind !== 'lookup') return
+      // Lookups search only when someone really types.
+      await el.fill('', { timeout: left })
+      await this.page.keyboard.type(value, { delay: 10 })
     }, `Could not choose "${value}" in ${describe(t)}.`)
-    if (native) return
+
+    await open()
+    if (kind === 'native') return
+    const options = this.page.getByRole('option').filter({ visible: true })
+    const starts = new RegExp(`^\\s*${escape(value)}(?![\\w-])`)
+    // The exact name first, then a name followed by details. "Show more results for …" never counts.
     const exact = this.page.getByRole('option', { name: value, exact: true }).filter({ visible: true })
-    const loose = this.page.getByRole('option', { name: value }).filter({ visible: true })
-    await this.attempt(exact.or(loose).first().waitFor({ timeout: ms }), missing)
-    const options = (await exact.count()) ? exact : loose
-    if ((await options.count()) > 1) throw new ActionError('failed', `Several options match "${value}" in ${describe(t)}. Use the full name.`)
+    const detailed = this.page.getByRole('option', { name: starts }).filter({ visible: true })
+    for (;;) {
+      const left = end - Date.now()
+      const patience = kind === 'lookup' ? Math.min(left, 4000) : left
+      const found = await exact.or(detailed).first().waitFor({ timeout: Math.max(1, patience) }).then(() => true, () => false)
+      if (found) break
+      if (end - Date.now() < 300) {
+        const offered = (await options.allInnerTexts()).map((o) => o.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 8)
+        throw new ActionError('failed', offered.length ? `${missing} It offers: ${offered.join(', ')}.` : missing)
+      }
+      await open() // a record that was only just created takes a moment to be found
+    }
+    const choice = (await exact.count()) ? exact : detailed
+    if ((await choice.count()) > 1) throw new ActionError('failed', `Several options match "${value}" in ${describe(t)}. Use the full name.`)
     this.confirm()
-    await this.attempt(options.click({ timeout: ms }), missing)
+    await this.attempt(choice.click({ timeout: 5000 }), missing)
   }
 
   async waitFor(what: { text?: string; target?: Target }, ms = DEFAULT_MS): Promise<void> {

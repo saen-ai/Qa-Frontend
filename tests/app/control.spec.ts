@@ -209,3 +209,14 @@ test('an unsaved form does not stop DHQA from opening the next page or reloading
     else await rig.act({ action: 'check', check: { kind: 'field_equals', expected: '', target: box('Note') } })
   }
 })
+
+test('a lookup finds a record by its name, its first words, or one that was only just created', async ({ rig }) => {
+  const account = { role: 'combobox', name: 'Account' }
+  for (const name of ['Acme', 'Globex', 'Brand New']) {
+    await rig.open('/lightning.html')
+    await rig.act({ action: 'click', target: button('New') })
+    await rig.act({ action: 'select_option', target: account, value: name })
+    await rig.act({ action: 'check', check: { kind: 'field_equals', expected: name, target: account } })
+  }
+  await expect(rig.act({ action: 'select_option', target: account, value: 'Nobody', timeoutMs: 1500 })).rejects.toThrow('"Nobody" is not an option in combobox "Account".')
+})

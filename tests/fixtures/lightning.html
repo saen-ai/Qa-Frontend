@@ -32,12 +32,21 @@
         list.onclick = (e) => { box.textContent = e.target.textContent; list.hidden = true }
       }
       if (kind === 'lookup') {
-        box.oninput = () => setTimeout(() => {
-          list.innerHTML = ['Acme', 'Acme Labs', 'Globex'].filter((n) => n.toLowerCase().includes(box.value.toLowerCase()))
-            .map((n) => `<div role="option">${n}</div>`).join('')
-          list.hidden = false
-        }, 150)
-        list.onclick = (e) => { box.value = e.target.textContent; list.hidden = true }
+        // Like Salesforce: opens only for real clicks and keys, offers a search first, and finds a new record a little late.
+        let clicked = false, searches = 0
+        box.onmousedown = () => { clicked = true }
+        box.onkeyup = () => {
+          clearTimeout(box.timer)
+          box.timer = setTimeout(() => {
+            if (!clicked) return
+            searches++
+            const names = ['Acme', 'Acme Labs', 'Globex', ...(searches > 1 ? ['Brand New'] : [])]
+            list.innerHTML = `<div role="option">Show more results for "${box.value}"</div>` + names.filter((n) => n.toLowerCase().includes(box.value.toLowerCase()))
+              .map((n) => `<div role="option"><span>${n}</span> <small>${n === 'Acme' ? '' : 'Dubai'}</small></div>`).join('')
+            list.hidden = false
+          }, 150)
+        }
+        list.onclick = (e) => { box.value = e.target.closest('[role=option]').firstChild.textContent; list.hidden = true }
       }
       this.read = () => kind === 'checkbox' ? box.checked : kind === 'picklist' ? box.textContent : box.value
       this.fail = (text) => { root.querySelector('[role=alert]').textContent = text }
