@@ -1,4 +1,6 @@
 import { test as base, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import { rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { startFixtures } from '../fixtures/server'
 import { launch, removeDir, tempDir, webPage } from './launch'
 
@@ -270,4 +272,26 @@ test('the speed can be changed during a run, is remembered, and the bar says wha
   await ui.getByRole('button', { name: 'All workflows' }).click()
   await ui.getByRole('button', { name: /create_lead/ }).first().click()
   await expect(ui.getByRole('combobox', { name: 'Speed' }).locator('option:checked')).toHaveText('Slow')
+})
+
+test('upload a file from this Mac, even after the original is gone', async ({ desk }) => {
+  const { ui, app, site, dir } = desk
+  const original = join(dir, 'contract.txt')
+  writeFileSync(original, 'hello')
+  await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }) }, original)
+  await approve(ui)
+  await create(ui, 'attach file')
+  await ui.getByLabel('Start page').fill(`${site}/upload.html`)
+  await add(ui, 'Upload a file', { Control: 'Upload Files' })
+  await ui.getByRole('button', { name: 'From this Mac' }).click()
+  await expect(steps(ui)).toHaveText(['Upload contract.txt with Upload Files'])
+  rmSync(original)
+  await add(ui, 'Check something', { Text: 'contract.txt says hello' })
+  await ui.getByRole('button', { name: 'Run', exact: true }).click()
+  await result(ui, 'Passed.')
+  await ui.getByRole('button', { name: 'Settings' }).click()
+  await ui.locator('.line', { hasText: 'contract.txt' }).getByRole('button', { name: 'Remove' }).click()
+  await ui.getByRole('button', { name: 'Workflows' }).click()
+  await ui.getByRole('button', { name: 'Run', exact: true }).click()
+  await expect(ui.getByRole('alert').last()).toContainText('step 1: choose the file "contract.txt" first')
 })

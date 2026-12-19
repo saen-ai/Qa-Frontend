@@ -26,3 +26,5 @@ test('picking a filled field for a check compares its value', () =>
 test('picking text for a check looks for that text', () =>
   expect(applyPick(step({ action: 'check' }), { target: null, text: 'Lead was created.', value: null }).check).toMatchObject({ kind: 'text_visible', expected: 'Lead was created.' }))
 test('plain text cannot be clicked', () => expect(() => applyPick(step({}), { target: null, text: 'Leads', value: null })).toThrow(/not a control/))
+test('picking an upload field turns a new click into an upload', () =>
+  expect(applyPick(step({}), { target: { role: 'button', name: 'Upload Files' }, text: '', value: null, file: true })).toMatchObject({ action: 'upload_file', target: { name: 'Upload Files' } }))

@@ -1,0 +1,27 @@
+<!doctype html>
+<title>Upload</title>
+<style>body{font:14px system-ui}.tucked{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}</style>
+<x-files></x-files>
+<p><button id="attach">Attach</button><input type="file" id="hidden" style="display:none"></p>
+<p><label>Choose contract<input type="file" id="contract" style="display:none"></label></p>
+<ul id="done"></ul>
+<script>
+  const show = (from) => async (e) => {
+    const f = e.target.files[0]
+    const li = document.createElement('li')
+    li.textContent = `${from}: ${f.name} says ${await f.text()}`
+    done.append(li)
+  }
+  // Like Salesforce: a tiny, visually hidden input inside a shadow root, under a label made to look like a button.
+  customElements.define('x-files', class extends HTMLElement {
+    connectedCallback() {
+      const root = this.attachShadow({ mode: 'open' })
+      root.innerHTML = `<style>.tucked{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}label{border:1px solid;padding:4px}</style>
+        <input type="file" id="f" class="tucked"><label for="f">Upload Files</label>`
+      root.querySelector('input').onchange = show('salesforce')
+    }
+  })
+  attach.onclick = () => hidden.click()
+  hidden.onchange = show('button')
+  contract.onchange = show('label')
+</script>

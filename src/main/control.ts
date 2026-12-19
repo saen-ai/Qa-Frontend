@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import type { Check, Step, StepAction, Target } from '../contract/types'
 import { ActionError, PageDriver, type Picked } from './driver'
+import type { TestFiles } from './files'
 import { relatedHosts, type Policy } from './policy'
 import { addEvent } from './recorder'
 import type { Secrets } from './secrets'
@@ -23,7 +24,7 @@ export interface AgentAction {
 export const APPROVAL_MS = 4 * 60_000
 const CODE_WAIT_MS = 10 * 60_000
 const IDLE_MS = 20_000
-const RECORDED = new Set<string>(['open_page', 'click', 'type', 'select_option', 'press_key', 'wait_for', 'reload', 'check', 'save_output'])
+const RECORDED = new Set<string>(['open_page', 'click', 'type', 'select_option', 'press_key', 'wait_for', 'reload', 'check', 'save_output', 'upload_file'])
 const ONE_SECRET = /^\{\{secret\.([a-z][a-z0-9_]*)\}\}$/
 
 export const newUnique = () => `${Date.now().toString(36)}${randomBytes(2).toString('hex')}`
@@ -65,7 +66,7 @@ export class Control extends EventEmitter {
   private watching: { driver: PageDriver; steps: Step[] } | null = null
   private recording: { values: Values; steps: Step[] } | null = null
 
-  constructor(private tabs: Tabs, private policy: Policy, private secrets: Secrets, private options = { approvalMs: APPROVAL_MS }) {
+  constructor(private tabs: Tabs, private policy: Policy, private secrets: Secrets, private options: { approvalMs?: number; files?: TestFiles } = {}) {
     super()
     tabs.on('closed', (id: string) => {
       if (id !== this.workTab) return
@@ -263,6 +264,12 @@ export class Control extends EventEmitter {
         return `Typed into "${label}"`
       }
       case 'select_option': await driver.select(need(), value, ms); return `Chose "${value}" in "${label}"`
+      case 'upload_file': {
+        let path: string
+        try { path = this.options.files!.path(value) } catch (e) { throw new ActionError('refused', (e as Error).message) }
+        await driver.upload(need(), path, ms)
+        return `Uploaded ${value}`
+      }
       case 'press_key': await driver.press(value); await driver.pause(); return `Pressed ${value}`
       case 'scroll': await driver.scroll(value !== 'up'); return 'Scrolled'
       case 'wait_for': await driver.waitFor(target ? { target } : { text: value }, ms); return 'It appeared'
@@ -301,7 +308,7 @@ export class Control extends EventEmitter {
     const id = randomBytes(8).toString('hex')
     const { promise } = this.interrupt
     const answered = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new ActionError('refused', `No answer in time, so this was not done: ${reason}`)), this.options.approvalMs)
+      const timer = setTimeout(() => reject(new ActionError('refused', `No answer in time, so this was not done: ${reason}`)), this.options.approvalMs ?? APPROVAL_MS)
       this.questions.set(id, (ok) => {
         clearTimeout(timer)
         if (ok) resolve()

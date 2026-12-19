@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, ipcMain, safeStorage } from 'electron'
+import { app, BaseWindow, dialog, ipcMain, safeStorage } from 'electron'
 import type { RunPlan, RunResult, SuitePlan, SuiteResult, Workflow } from '../contract/types'
 import type { Activity, RunRequest, Site, TabInfo, TabState } from '../shared'
 import { Backend } from './backend'
 import { backendDir } from './config'
 import { Control } from './control'
+import { TestFiles } from './files'
 import { hostKind, Policy, relatedHosts, siteLabel } from './policy'
 import { WorkflowRunner, type RunOptions } from './runner'
 import { Secrets } from './secrets'
@@ -15,7 +16,7 @@ import { SuiteRunner } from './suites'
 import type { Tabs } from './tabs'
 
 const VERBS: Record<string, string> = {
-  open_page: 'open', click: 'click', type: 'type into', select_option: 'choose in', press_key: 'press a key', wait_for: 'wait for', reload: 'reload the page', check: 'check', save_output: 'save a value'
+  open_page: 'open', click: 'click', type: 'type into', select_option: 'choose in', press_key: 'press a key', wait_for: 'wait for', reload: 'reload the page', check: 'check', save_output: 'save a value', upload_file: 'upload with'
 }
 const isBusy = (status: RunResult['status']) => status === 'running' || status === 'waiting_for_human'
 
@@ -24,7 +25,8 @@ export function startWorkbench(tabs: Tabs, dataDir: string, send: (channel: stri
   const reports = join(dataDir, 'reports')
   const policy = new Policy(join(dataDir, 'sites.json'))
   const secrets = new Secrets(join(dataDir, 'secrets.json'), safeStorage)
-  const control = new Control(tabs, policy, secrets)
+  const files = new TestFiles(join(dataDir, 'files'))
+  const control = new Control(tabs, policy, secrets, { files })
   const runner = new WorkflowRunner(control, reports)
   const backend = new Backend(backendDir(app.getAppPath()), join(dataDir, 'backend'))
 
@@ -97,6 +99,20 @@ export function startWorkbench(tabs: Tabs, dataDir: string, send: (channel: stri
   answer('secrets:set', (name: string, host: string, value: string) => secrets.set(name, host, value))
   answer('secrets:remove', (name: string) => secrets.remove(name))
 
+  answer('files:list', () => files.list())
+  answer('files:remove', (name: string) => files.remove(name))
+  answer('files:choose', async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(BaseWindow.getAllWindows()[0], { message: 'Choose a file for your tests. DHQA keeps its own copy.', properties: ['openFile'] })
+    return canceled ? null : files.add(filePaths[0])
+  })
+  /** Better to say so before a run than halfway through it. */
+  const needFiles = (...workflows: Workflow[]) => {
+    const have = new Set(files.list().map((f) => f.name))
+    for (const w of workflows) for (const [i, s] of w.steps.entries()) {
+      if (s.action === 'upload_file' && !s.disabled && s.value && !have.has(s.value)) throw new Error(`${w.name}, step ${i + 1}: choose the file "${s.value}" first, so DHQA has its own copy.`)
+    }
+  }
+
   const partial = new Set<string>()
   const totals = new Map<string, number>()
   const save = (run: RunResult) => backend.request('PUT', `/runs/${run.run_id}`, run)
@@ -139,6 +155,7 @@ export function startWorkbench(tabs: Tabs, dataDir: string, send: (channel: stri
     const { workflow, library, problems } = await backend.request<RunPlan>('GET', `/workflows/${workflowId}/plan`)
     const isPartial = !!(from || to)
     if (problems.length && !isPartial) throw new Error(`Fix this first: ${problems.join('. ')}.`)
+    needFiles(workflow, ...Object.values(library))
     makeReady()
     const first = from ? workflow.steps.findIndex((s) => s.id === from) : 0
     const last = to ? workflow.steps.findIndex((s) => s.id === to) + 1 : workflow.steps.length
@@ -165,6 +182,7 @@ export function startWorkbench(tabs: Tabs, dataDir: string, send: (channel: stri
   answer('suites:start', async (suiteId: string) => {
     const plan = await backend.request<SuitePlan>('GET', `/suites/${suiteId}/plan`)
     if (plan.problems.length) throw new Error(`Fix this first: ${plan.problems.join('. ')}.`)
+    needFiles(...plan.items.flatMap((i) => [i.workflow, ...Object.values(i.library)]))
     makeReady()
     if (running) throw new Error('A workflow is already running.')
     suiteName = plan.suite.name

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import type { RunResult, Workflow } from '../contract/types'
-import type { Site } from '../shared'
+import type { Site, TestFile } from '../shared'
 import { dhqa } from './bridge'
 import { RunRow } from './History'
 import { Icon } from './icons'
@@ -98,7 +98,8 @@ export function Settings() {
   const [host, setHost] = useState('')
   const [value, setValue] = useState('')
   const [error, setError] = useState('')
-  const load = () => void dhqa.secrets.list().then(setSecrets)
+  const [files, setFiles] = useState<TestFile[]>([])
+  const load = () => { void dhqa.secrets.list().then(setSecrets); void dhqa.files.list().then(setFiles) }
   useEffect(load, [])
   async function add(e: FormEvent) {
     e.preventDefault()
@@ -116,6 +117,13 @@ export function Settings() {
           <li key={s.host} className="line"><div><strong>{s.host}</strong>{s.label && <p>{s.label}</p>}</div>
             <button className="button quiet" onClick={() => dhqa.sites.remove(s.host)}>Remove</button></li>
         ))}</ul> : <p className="empty">Open a site, then press Approve site in the address bar.</p>}
+        <h2 className="section">Test files</h2>
+        <p className="empty">Copies DHQA keeps for Upload steps. It can never upload anything else from your Mac.</p>
+        <ul className="lines">{files.map((f) => (
+          <li key={f.name} className="line"><div><strong>{f.name}</strong><p>{f.size < 1024 ? `${f.size} bytes` : f.size < 1048576 ? `${Math.round(f.size / 1024)} KB` : `${(f.size / 1048576).toFixed(1)} MB`}</p></div>
+            <button className="button quiet" onClick={() => dhqa.files.remove(f.name).then(load)}>Remove</button></li>
+        ))}</ul>
+        <button className="button quiet" onClick={() => dhqa.files.choose().then(load, (e) => setError(e.message))}>Add a file from this Mac</button>
         <h2 className="section">Saved passwords</h2>
         <p className="empty">Kept encrypted on this Mac. Each one is typed only into a password field on its own site, and never shown again.</p>
         <ul className="lines">{secrets.map((s) => (

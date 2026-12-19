@@ -19,6 +19,7 @@ export function describeStep({ action, target, value, check, output, workflow_id
     case 'press_key': return `Press ${value}`
     case 'wait_for': return `Wait for ${control || `"${value}"`}`
     case 'reload': return 'Reload the page'
+    case 'upload_file': return `Upload "${value}" with ${control}`
     case 'run_workflow': return `Run ${library[workflow_id ?? '']?.name ?? 'a workflow'}`
     case 'save_output': return `Save ${value === 'url' ? 'the page address' : control} as ${output}`
     case 'check': {

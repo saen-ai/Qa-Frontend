@@ -6,7 +6,7 @@ import type { Found, PageEvent } from '../page/inspector'
 import inspector from '../page/inspector.gen.js?raw'
 import { startRelay, type Relay } from './relay'
 
-export interface Picked { target: Target | null; text: string; value: string | null }
+export interface Picked { target: Target | null; text: string; value: string | null; file?: boolean }
 /** Runs one of the inspector's functions in the page. */
 const inPage = (call: string) => `(() => { ${inspector}\n return DhqaPage.${call} })()`
 
@@ -40,7 +40,7 @@ export class PageDriver {
     const relay = await startRelay()
     try {
       relay.attach(wc)
-      const browser = await chromium.connectOverCDP(relay.endpoint)
+      const browser = await chromium.connectOverCDP(relay.endpoint, { isLocal: true })
       const [context] = browser.contexts()
       return new PageDriver(wc, relay, browser, context.pages()[0] ?? (await context.waitForEvent('page', { timeout: 10_000 })))
     } catch (e) {
@@ -128,6 +128,19 @@ export class PageDriver {
     if ((await choice.count()) > 1) throw new ActionError('failed', `Several options match "${value}" in ${describe(t)}. Use the full name.`)
     this.confirm()
     await this.attempt(choice.click({ timeout: 5000 }), missing)
+  }
+
+  /** Gives a file to an upload field, or to whatever asks for one when this control is clicked. */
+  async upload(t: Target, path: string, ms = DEFAULT_MS): Promise<void> {
+    await this.using(t, ms, async (el, left) => {
+      if (await el.evaluate((node) => node instanceof HTMLInputElement && node.type === 'file')) return el.setInputFiles(path, { timeout: left })
+      // The page opens the Mac's file window from its own code. Playwright steps in before it appears.
+      const asked = this.page.waitForEvent('filechooser', { timeout: Math.min(left, 5000) }).catch(() => null)
+      await el.click({ timeout: left })
+      const chooser = await asked
+      if (!chooser) throw new ActionError('failed', `${describe(t)} did not ask for a file.`)
+      await chooser.setFiles(path)
+    }, `Could not upload through ${describe(t)}.`)
   }
 
   async waitFor(what: { text?: string; target?: Target }, ms = DEFAULT_MS): Promise<void> {
@@ -231,11 +244,12 @@ export class PageDriver {
     if (!found.role) return { target: null, text: found.text, value: null }
     if (!found.name) throw new ActionError('failed', `That ${found.role} has no name, so DHQA could not find it again. Pick something with a label.`)
     const target = { role: found.role, name: found.name, exact: true }
+    if (found.role === 'text') return { target, text: found.text, value: null, file: found.file }
     const all = this.matching(target)
     const boxes = await Promise.all((await all.all()).map((l) => l.boundingBox()))
     const index = boxes.findIndex((b) => b && Math.abs(b.x - found.box.x) < 2 && Math.abs(b.y - found.box.y) < 2)
     if (index < 0) throw new ActionError('failed', `DHQA could not find ${describe(target)} again after you picked it. Try its label, or something close to it.`)
-    return { target: boxes.length > 1 ? { ...target, nth: index } : target, text: found.text, value: found.value }
+    return { target: boxes.length > 1 ? { ...target, nth: index } : target, text: found.text, value: found.value, file: found.file }
   }
 
   async cancelPick(): Promise<void> { await this.signalStop() }
@@ -287,6 +301,7 @@ export class PageDriver {
   private matching(t: Target): Locator {
     // Required fields often have a star in their label.
     const name = t.exact === false ? t.name : new RegExp(`^\\s*\\*?\\s*${escape(t.name.trim())}\\s*\\*?\\s*$`)
+    if (t.role === 'text') return this.page.getByText(name).filter({ visible: true }).last() // the innermost element with this text
     return this.page.getByRole(t.role as Parameters<Page['getByRole']>[0], { name }).filter({ visible: true })
   }
 

@@ -334,7 +334,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "open_page" | "click" | "type" | "select_option" | "press_key" | "wait_for" | "reload" | "check" | "save_output" | "run_workflow";
+            action: "open_page" | "click" | "type" | "select_option" | "press_key" | "wait_for" | "reload" | "check" | "save_output" | "run_workflow" | "upload_file";
             target?: components["schemas"]["Target"] | null;
             /** Value */
             value?: string | null;

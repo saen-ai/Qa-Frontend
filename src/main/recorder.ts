@@ -18,6 +18,10 @@ export function addEvent(steps: Step[], e: PageEvent, secretName: string): Step[
     // The click that opened the list, or the same choice noticed twice, is part of this one step.
     while (sameField(last(), e) && ['click', 'select_option'].includes(last()!.action)) list.pop()
     add({ action: 'select_option', target, value: e.value })
+  } else if (e.kind === 'upload') {
+    // A button that opened the file window is the thing to use again: the field behind it is often hidden and nameless.
+    const opener = !e.name && last()?.action === 'click' ? list.pop()!.target : null
+    add({ action: 'upload_file', target: opener ?? target, value: e.value })
   } else if (e.kind === 'enter') {
     add({ action: 'press_key', value: 'Enter' })
   } else if (e.role === 'option') {

@@ -1,19 +1,22 @@
 // Runs inside web pages. Names controls the way Playwright does, for "Pick on page" and Record.
 import { computeAccessibleName, getRole } from 'dom-accessibility-api'
 
-export interface Found { role: string; name: string; nth?: number; text: string; value: string | null; password: boolean; box: { x: number; y: number } }
+export interface Found { role: string; name: string; nth?: number; text: string; value: string | null; password: boolean; file: boolean; box: { x: number; y: number } }
 export type PageEvent =
   | { kind: 'click' | 'enter'; role: string; name: string; nth?: number }
   | { kind: 'type'; role: string; name: string; nth?: number; value: string; password: boolean }
+  | { kind: 'upload'; role: string; name: string; nth?: number; value: string }
   | { kind: 'select'; role: string; name: string; nth?: number; value: string }
 
 const CONTROLS = new Set(['button', 'link', 'textbox', 'searchbox', 'combobox', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'spinbutton', 'slider', 'treeitem'])
+const isFile = (el: Element) => el instanceof HTMLInputElement && el.type === 'file'
 const tidy = (s: string) => s.replace(/\s+/g, ' ').trim()
 
 function roleOf(el: Element): string | null {
+  if (isFile(el)) return 'button' // that is what people see, and what Playwright calls it
   const role = getRole(el)
   // Password, date and similar inputs have no official role; Playwright calls them text boxes.
-  return role ?? (el instanceof HTMLInputElement && el.type !== 'hidden' && el.type !== 'file' ? 'textbox' : null)
+  return role ?? (el instanceof HTMLInputElement && el.type !== 'hidden' ? 'textbox' : null)
 }
 const nameOf = (el: Element) => tidy(computeAccessibleName(el)).replace(/^\*\s*|\s*\*$/g, '')
 
@@ -45,6 +48,11 @@ function controlAt(start: Element | null): Element | null {
 }
 
 function describe(el: Element): { role: string; name: string; nth?: number } {
+  if (isFile(el) && !visible(el)) {
+    // The real field is not shown at all, so go by the label people click.
+    const label = [...((el as HTMLInputElement).labels ?? [])].find(visible)
+    if (label) return { role: 'text', name: tidy(label.innerText) }
+  }
   const role = roleOf(el)!
   const name = nameOf(el)
   const same = [...everything(document)].filter((e) => roleOf(e) === role && visible(e) && nameOf(e) === name)
@@ -85,8 +93,8 @@ export function pick(cancelEvent: string): Promise<Found | null> {
       const control = controlAt(el)
       const text = tidy((el as HTMLElement | null)?.innerText ?? '').slice(0, 200)
       finish(control
-        ? { ...describe(control), text, value: valueOf(control), password: isPassword(control), box: place(control) }
-        : { role: '', name: '', text, value: null, password: false, box: { x: 0, y: 0 } })
+        ? { ...describe(control), text, value: isFile(control) ? null : valueOf(control), password: isPassword(control), file: isFile(control), box: place(control) }
+        : { role: '', name: '', text, value: null, password: false, file: false, box: { x: 0, y: 0 } })
     }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { swallow(e); finish(null) } }
     const cancel = () => finish(null)
@@ -135,7 +143,7 @@ export function record(binding: string, stopEvent: string): void {
   const stopChoosing = () => { noticeChoice(); if (choosing) clearInterval(choosing.timer); choosing = null }
   const input = (e: Event) => {
     const el = at(e)
-    if (!e.isTrusted || !el) return
+    if (!e.isTrusted || !el || isFile(el)) return
     if (el instanceof HTMLSelectElement) return send({ kind: 'select', ...describe(el), value: valueOf(el)! })
     if (el instanceof HTMLInputElement && ['checkbox', 'radio'].includes(el.type)) return // the click says it
     const field = controlAt(el)
@@ -146,7 +154,7 @@ export function record(binding: string, stopEvent: string): void {
     if (!e.isTrusted || !el) return
     for (let n: Element | null = el; n; n = parentOf(n)) if (n instanceof HTMLLabelElement && n.control) return // the control gets its own click
     const control = controlAt(el)
-    if (!control || control instanceof HTMLSelectElement) return
+    if (!control || control instanceof HTMLSelectElement || isFile(control)) return
     const what = describe(control)
     const isField = control instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'reset', 'image'].includes(control.type)
     flush()
@@ -161,7 +169,13 @@ export function record(binding: string, stopEvent: string): void {
     flush()
     send({ kind: 'enter', ...what })
   }
+  // 'change' does not leave shadow roots, but 'input' does, and choosing a file sends both.
+  const chosen = (e: Event) => {
+    const el = at(e)
+    if (el && isFile(el) && (el as HTMLInputElement).files?.length) send({ kind: 'upload', ...describe(el), value: (el as HTMLInputElement).files![0].name })
+  }
   const stop = () => {
+    window.removeEventListener('input', chosen, true)
     flush()
     stopChoosing()
     window.removeEventListener('input', input, true)
@@ -172,6 +186,7 @@ export function record(binding: string, stopEvent: string): void {
     window.removeEventListener(stopEvent, stop)
   }
   window.addEventListener('input', input, true)
+  window.addEventListener('input', chosen, true)
   window.addEventListener('click', click, true)
   window.addEventListener('keydown', key, true)
   window.addEventListener('focusout', flush, true)

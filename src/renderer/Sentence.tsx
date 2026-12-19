@@ -18,6 +18,7 @@ export function Sentence({ step, workflows }: { step: Step; workflows: Workflow[
     case 'click': return <>Click <Control name={target?.name} /></>
     case 'type': return <>Type <Value text={value} /> into <Control name={target?.name} /></>
     case 'select_option': return <>Choose <Value text={value} /> in <Control name={target?.name} /></>
+    case 'upload_file': return <>Upload {value ? <span className="chip" data-kind="file">{value}</span> : <span className="blank">choose a file</span>} with <Control name={target?.name} /></>
     case 'open_page': return <>Open <Value text={value} /></>
     case 'press_key': return <>Press <Value text={value} /></>
     case 'reload': return <>Reload the page</>

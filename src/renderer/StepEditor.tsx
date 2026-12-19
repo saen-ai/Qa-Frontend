@@ -1,5 +1,6 @@
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { Check, InputField, Step, StepAction, Target, Workflow } from '../contract/types'
+import type { TestFile } from '../shared'
 import { dhqa } from './bridge'
 import { Icon } from './icons'
 import { ACTIONS, applyPick, CHECKS, ROLES, toName } from './steps'
@@ -76,7 +77,7 @@ export function StepEditor({ step, workflows, insert, onChange }: Props) {
     } catch (e) { setError((e as Error).message) } finally { setPicking(false) }
   }
   function changeAction(action: StepAction) {
-    const keepsTarget = ['click', 'type', 'select_option', 'wait_for', 'save_output']
+    const keepsTarget = ['click', 'type', 'select_option', 'wait_for', 'save_output', 'upload_file']
     const keepsValue = ['type', 'select_option']
     onChange({
       id: step.id, action, disabled: step.disabled, timeout_ms: step.timeout_ms,
@@ -96,6 +97,7 @@ export function StepEditor({ step, workflows, insert, onChange }: Props) {
       case 'click': return target
       case 'type': return <>{target}{value('Text')}</>
       case 'select_option': return <>{target}{value('Option')}</>
+      case 'upload_file': return <>{target}<FileField value={step.value ?? ''} onChange={(v) => set({ value: v })} /></>
       case 'open_page': return value('Address', 'https://')
       case 'press_key': return value('Key', 'Enter, Tab, Escape')
       case 'reload': return null
@@ -161,4 +163,31 @@ export function StepEditor({ step, workflows, insert, onChange }: Props) {
 
 function PickText({ onPick, picking }: { onPick(): void; picking: boolean }) {
   return <><span /><div className="row-field"><button type="button" className="button quiet" disabled={picking} onClick={onPick}><Icon name="aim" />Pick on page</button></div></>
+}
+
+function FileField({ value, onChange }: { value: string; onChange(name: string): void }) {
+  const [files, setFiles] = useState<TestFile[] | null>(null)
+  const [error, setError] = useState('')
+  const load = () => dhqa.files.list().then(setFiles)
+  useEffect(() => { void load() }, [])
+  async function choose() {
+    setError('')
+    try {
+      const name = await dhqa.files.choose()
+      if (name) { await load(); onChange(name) }
+    } catch (e) { setError((e as Error).message) }
+  }
+  const missing = files && value && !files.some((f) => f.name === value)
+  return <>
+    <Row label="File">{(id) => <>
+      <select id={id} className="field" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="" disabled>{files?.length ? 'Choose a test file' : 'No test files yet'}</option>
+        {missing && <option value={value}>{value}</option>}
+        {files?.map((f) => <option key={f.name}>{f.name}</option>)}
+      </select>
+      <button type="button" className="button quiet" onClick={choose}>From this Mac</button>
+    </>}</Row>
+    {missing && <p className="why full" role="alert">DHQA does not have a copy of {value} yet. Press From this Mac and choose it once.</p>}
+    {error && <p className="why full" role="alert">{error}</p>}
+  </>
 }

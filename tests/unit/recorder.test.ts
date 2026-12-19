@@ -26,3 +26,8 @@ test('a noticed choice replaces the click that opened the list, and is not added
   expect(short(record({ kind: 'click', ...list }, chosen))).toEqual([['select_option', 'Account', 'Acme']])
   expect(short(record({ kind: 'click', ...list }, { kind: 'click', role: 'option', name: 'Acme' }, chosen))).toEqual([['select_option', 'Account', 'Acme']])
 })
+test('an upload uses the button that opened the file window when the field has no name', () => {
+  const attach = { role: 'button', name: 'Attach' }
+  expect(short(record({ kind: 'click', ...attach }, { kind: 'upload', role: 'button', name: '', value: 'a.pdf' }))).toEqual([['upload_file', 'Attach', 'a.pdf']])
+  expect(short(record({ kind: 'click', ...attach }, { kind: 'upload', role: 'button', name: 'Upload Files', value: 'a.pdf' }))).toEqual([['click', 'Attach', null], ['upload_file', 'Upload Files', 'a.pdf']])
+})
