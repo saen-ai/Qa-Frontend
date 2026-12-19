@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>DHQA browser design</title>
+<style>
+:root{--petrol:#17343d;--petrol-2:#24505c;--petrol-3:#356572;--bench:#e6ecee;--sheet:#f8fafa;--ink:#14262c;--soft:#526870;--line:#c9d4d8;--action:#0b6477;--tint:#d5e7eb;--pass:#23744a;--fail:#b3322e;--wait:#e0a21b;--wait-ink:#6b4a00}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden}
+body{display:none;font:500 13px/1.45 'Avenir Next',system-ui,sans-serif;color:var(--ink);background:var(--petrol)}
+button,input,select{font:inherit;color:inherit}svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.win{display:grid;height:100%;grid-template:44px 44px 1fr/76px 428px 1fr}
+.tabs{grid-column:1/-1;display:flex;align-items:flex-end;gap:2px;padding:8px 12px 0 92px;color:#a9c0c7}
+.lights{position:absolute;left:16px;top:16px;display:flex;gap:8px}.lights i{width:12px;height:12px;border-radius:50%;background:#ff5f57}.lights i+i{background:#febc2e}.lights i+i+i{background:#28c840}
+.tab{display:flex;align-items:center;gap:8px;width:212px;height:36px;padding:0 12px;border-radius:8px 8px 0 0}.tab b{flex:1;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tab.on{background:var(--petrol-2);color:#fff}.tab svg{width:14px;height:14px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--wait)}
+.bar{grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:0 14px 0 24px;background:var(--petrol-2);color:#dfe9ec}
+.addr{flex:1;display:flex;align-items:center;gap:10px;height:30px;padding:0 12px;border-radius:6px;background:var(--petrol);color:#fff}.addr span{color:#a9c0c7}
+.org{padding:1px 9px;border-radius:4px;background:#d5e7eb;color:#0a4a58!important;font-weight:600;font-size:12px}
+.rail{display:flex;flex-direction:column;gap:4px;padding:12px 8px;color:#a9c0c7}.rail a{display:grid;justify-items:center;gap:3px;padding:9px 0 7px;border-radius:8px;font-size:11.5px}.rail a.on{background:var(--petrol-2);color:#fff}.rail a:last-child{margin-top:auto}
+.panel{position:relative;display:flex;flex-direction:column;background:var(--sheet);overflow:hidden}
+.head{padding:18px 22px 14px}.head .row{display:flex;align-items:center;gap:10px}
+h1{margin:0;font-size:21px;font-weight:600;line-height:1.2;letter-spacing:-.01em}.sub{margin:4px 0 0;color:var(--soft)}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px;border:0;border-radius:6px;background:var(--action);color:#fff;font-weight:600}.btn svg{width:14px;height:14px}.btn.quiet{background:none;box-shadow:inset 0 0 0 1px var(--line);color:var(--ink)}.btn.off{opacity:.45}.btn.stop{background:var(--wait);color:#2d1f00}
+.grow{flex:1}.scroll{flex:1;overflow:hidden;padding:0 22px}
+.wf{padding:13px 22px;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:center}.wf.on{background:var(--tint)}.wf strong{font-size:14.5px;font-weight:600}.wf p{margin:0;color:var(--soft)}
+.ticks{display:flex;gap:3px;align-items:flex-end;height:16px}.ticks i{width:4px;height:16px;border-radius:1px;background:var(--pass)}.ticks i.f{background:var(--fail)}.ticks i.n{height:6px;background:var(--line)}
+.state{font-size:12px;color:var(--soft);text-align:right}.state.live{color:var(--pass);font-weight:600}
+.inputs{display:grid;grid-template-columns:118px 1fr;gap:7px 10px;align-items:center;padding:12px 22px 14px;border-block:1px solid var(--line);background:#fff}.inputs label{font-weight:600}.field{height:30px;padding:0 10px;border:1px solid var(--line);border-radius:5px;background:#fff;width:100%}
+.steps{position:relative;margin:0;padding:14px 22px 0;list-style:none}.steps:before{content:'';position:absolute;left:34px;top:26px;bottom:20px;width:2px;background:var(--line)}
+.steps li{position:relative;display:flex;gap:14px;padding:6px 0;min-height:38px;align-items:flex-start}.n{position:relative;flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--sheet);box-shadow:inset 0 0 0 2px var(--line);font-size:12px;font-weight:600;color:var(--soft)}.n svg{width:14px;height:14px;stroke-width:2.2}
+.pass .n{background:var(--pass);box-shadow:none;color:#fff}.fail .n{background:var(--fail);box-shadow:none;color:#fff}.now .n{background:var(--wait);box-shadow:0 0 0 5px #f6e3b5;color:#2d1f00}.todo{color:var(--soft)}
+.say{padding-top:3px;flex:1;font-size:14px}.say em{font-style:normal;font-weight:600;color:var(--ink)}
+.chip{display:inline-block;padding:0 7px;border-radius:4px;background:var(--tint);color:#0a4a58;font-weight:600;font-size:13px}.chip.s{background:#ece3f3;color:#57337a}
+.edit{margin:8px 0 6px;padding:14px;border-radius:8px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);display:grid;grid-template-columns:72px 1fr;gap:8px 10px;align-items:center;font-size:13px}.edit .full{grid-column:1/-1;display:flex;gap:8px}
+.why{margin:6px 0;padding:10px 12px;border-radius:6px;background:#f8e4e2;color:#7d1f1c}
+.foot{display:flex;gap:8px;align-items:center;padding:12px 22px;border-top:1px solid var(--line);background:var(--sheet)}
+.page{position:relative;background:#fff;overflow:hidden}.page.drive:after{content:"";position:absolute;inset:0;z-index:2;border:4px solid var(--wait);pointer-events:none}
+.drive-tag{position:absolute;z-index:3;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:8px 8px 8px 18px;border-radius:8px;background:var(--petrol);color:#fff;font-size:14px;white-space:nowrap;box-shadow:0 6px 24px rgb(20 38 44/.35)}
+.home{padding:88px 72px;background:var(--bench);height:100%}.home h2{margin:0 0 20px;font-size:38px;font-weight:600;line-height:1.1;letter-spacing:-.02em;max-width:560px}.big{display:flex;align-items:center;gap:12px;max-width:640px;height:52px;padding:0 18px;border-radius:8px;background:#fff;box-shadow:0 0 0 2px var(--action);font-size:16px;color:var(--soft)}
+.home h3{margin:44px 0 6px;font-size:15px;font-weight:600}.site{display:flex;align-items:center;gap:14px;max-width:640px;padding:13px 0;border-top:1px solid var(--line);font-size:14.5px}.site span{color:var(--soft)}.site .org{color:#0a4a58}
+/* stand-in for the app under test */
+.sf{font-size:13px;color:#2b2b2b;height:100%;background:#f3f3f3}.sf nav{display:flex;gap:26px;padding:15px 26px;background:#fff;border-bottom:3px solid #1b78d0;font-size:14px}.sf nav b{border-bottom:0}.modal{position:absolute;left:50%;top:92px;transform:translateX(-50%);width:640px;background:#fff;border-radius:6px;box-shadow:0 4px 30px rgb(0 0 0/.25);padding:22px 30px 18px}.modal h4{margin:0 0 18px;text-align:center;font-size:19px;font-weight:500}.g{display:grid;grid-template-columns:1fr 1fr;gap:16px 26px}.g label{display:block;margin-bottom:4px;color:#555}.g div div{height:34px;border:1px solid #bbb;border-radius:4px;padding:7px 10px;background:#fff}.g .hit div{border-color:var(--wait);box-shadow:0 0 0 4px #f6e3b5;position:relative}.hit{position:relative}.mark{position:absolute;right:-12px;top:10px;width:26px;height:26px;border-radius:50%;background:var(--wait);display:grid;place-items:center;font-weight:700;font-size:12px;color:#2d1f00;z-index:2}.bad{color:#b3322e}.act{display:flex;justify-content:center;gap:10px;margin-top:22px}.act i{font-style:normal;padding:7px 18px;border:1px solid #bbb;border-radius:4px}.act i+i{background:#1b78d0;color:#fff;border:0}
+</style>
+<body><script type="module">
+const p={flow:'M4 4h5v4H4zM11 12h5v4h-5zM6.500 8v6H11',agent:'M10 3v2M5 6h10v8H5zM8 10h.01M12 10h.01M3 9v2M17 9v2M8 17h4',suite:'M4 5h12M4 10h12M4 15h7M14 15l1.500 1.500L18 14',runs:'M10 3a7 7 0 1 0 7 7M10 6v4l3 2',gear:'M4 6h7M15 6h1M4 14h1M9 14h7M13 4v4M7 12v4',chat:'M4 4h12v9H9l-4 3v-3H4z',back:'m12 4-6 6 6 6',fwd:'m8 4 6 6-6 6',re:'M15.500 10A5.500 5.500 0 1 1 14 6M15.500 3v3.500H12',x:'m6 6 8 8M14 6l-8 8',ok:'m4 10 4 4 8-8',plus:'M10 4v12M4 10h12',play:'M6 4l10 6-10 6z',aim:'M10 3v4M10 13v4M3 10h4M13 10h4'}
+const i=n=>`<svg viewBox="0 0 20 20"><path d="${p[n]}"/></svg>`
+const ticks=s=>`<span class="ticks">${[...s].map(c=>`<i class="${c=='p'?'':c}"></i>`).join('')}</span>`
+const rail=`<nav class="rail"><a class="on">${i('flow')}Workflows</a><a>${i('agent')}Agents</a><a>${i('suite')}Suites</a><a>${i('runs')}Runs</a><a>${i('gear')}Settings</a></nav>`
+const top=(tabs,url,org)=>`<div class="tabs"><span class="lights"><i></i><i></i><i></i></span>${tabs}<span style="padding:8px">${i('plus')}</span></div><div class="bar">${i('back')}${i('fwd')}${i('re')}<div class="addr">${org?`<span class="org">${org}</span>`:''}<span>${url}</span></div></div>`
+const li=(c,n,s,x='')=>`<li class="${c}"><span class="n">${c=='pass'?i('ok'):c=='fail'?i('x'):n}</span><div class="say">${s}${x}</div></li>`
+const input=t=>`<span class="chip">${t}</span>`
+const head=(v,btn)=>`<div class="head"><div class="row"><h1>create_lead</h1><span class="grow"></span>${btn}</div><p class="sub">${v}</p></div>
+<div class="inputs"><label>last_name</label><input class="field" value="Khan"><label>company</label><input class="field" value="Northwind Test"></div>`
+const form=(hit,bad)=>`<div class="sf"><nav><b>Sales</b><span>Home</span><b>Leads</b><span>Accounts</span><span>Contacts</span></nav><div class="modal"><h4>New Lead</h4><div class="g">
+<div><label>First Name</label><div></div></div><div class="${hit=='last'?'hit':''}">${hit=='last'?'':''}<label>* Last Name</label><div>${bad?'':'Khan mf3k'}</div>${bad?'<span class="bad">Complete this field.</span>':''}</div>
+<div class="${hit=='co'?'hit':''}">${hit=='co'?'<span class="mark" style="top:27px">3</span>':''}<label>* Company</label><div>${hit=='co'?'Northw':'Northwind Test'}</div></div><div><label>Lead Status</label><div>Open</div></div></div><div class="act"><i>Cancel</i><i>Save</i></div></div></div>`
+const S={
+home:`<div class="win">${top('<div class="tab on"><b>New tab</b>'+i('x')+'</div>','Type an address or search')}${rail}<section class="panel"><div class="head"><div class="row"><h1>Workflows</h1><span class="grow"></span><button class="btn">${i('plus')}New workflow</button></div></div>
+<div class="wf"><div><strong>log_in</strong><p>Signs in as the test user</p></div><div>${ticks('pppppppppp')}</div><p>Today, 10:42</p><span class="state live">Published</span></div>
+<div class="wf"><div><strong>create_lead</strong><p>Creates a Lead and checks it saved</p></div><div>${ticks('nppfppfppp')}</div><p>Today, 10:43</p><span class="state">Tested</span></div>
+<div class="wf"><div><strong>check_lead</strong><p>Opens a Lead and compares its fields</p></div><div>${ticks('nnnnnpfpfp')}</div><p>Yesterday</p><span class="state live">Published</span></div>
+<div class="wf" style="border-bottom:1px solid var(--line)"><div><strong>convert_lead</strong><p>Turns a Lead into an Account</p></div><div>${ticks('nnnnnnnnnf')}</div><p>Yesterday</p><span class="state">Draft</span></div></section>
+<main class="page"><div class="home"><h2>Open the app you want to test</h2><div class="big">Type an address or search</div><h3>Approved sites</h3>
+<div class="site"><b>acme-dev-ed.develop</b><span class="org">Developer Edition</span><span class="grow"></span><span>Signed in</span><button class="btn quiet">Open</button></div>
+<div class="site" style="border-bottom:1px solid var(--line)"><b>acme--qa.sandbox</b><span class="org">Sandbox</span><span class="grow"></span><span>Log in needed</span><button class="btn quiet">Open</button></div></div></main></div>`,
+running:`<div class="win">${top('<div class="tab on"><i class="dot"></i><b>New Lead | Salesforce</b>'+i('x')+'</div><div class="tab"><b>Test plan</b>'+i('x')+'</div>','acme-dev-ed.develop.lightning.force.com/lightning/o/Lead/new','Developer Edition')}${rail}<section class="panel">${head('Version 4, draft',`<button class="btn stop">Stop</button>`)}
+<ol class="steps">${li('pass',1,'Click <em>New</em>')}${li('pass',2,`Type ${input('last_name')} ${input('unique')} into <em>Last Name</em>`)}${li('now',3,`Type ${input('company')} into <em>Company</em>`)}${li('todo',4,'Click <em>Save</em>')}${li('todo',5,'Wait for <em>Details</em>')}${li('todo',6,'Reload the page')}${li('todo',7,`Check that <em>Last Name</em> is ${input('last_name')} ${input('unique')}`)}${li('todo',8,`Save the page address as ${input('lead_url')}`)}</ol></section>
+<main class="page drive">${form('co')}<div class="drive-tag"><span>DHQA is working on step 3 of 8</span><button class="btn stop">Stop</button></div></main></div>`,
+failed:`<div class="win">${top('<div class="tab on"><b>New Lead | Salesforce</b>'+i('x')+'</div><div class="tab"><b>Test plan</b>'+i('x')+'</div>','acme-dev-ed.develop.lightning.force.com/lightning/o/Lead/new','Developer Edition')}${rail}<section class="panel">${head('Version 4, draft. Failed at step 4.',`<button class="btn quiet">View report</button>`)}
+<ol class="steps">${li('pass',1,'Click <em>New</em>')}${li('pass',2,`Type ${input('company')} into <em>Company</em>`)}${li('pass',3,'Click <em>Save</em>')}${li('fail',4,'Wait for <em>Details</em>',`<div class="why">Could not find heading "Details" within 15 seconds. The page says: Complete this field.</div>`)}
+${li('',5,'<em>New step</em>',`<div class="edit"><span>Do</span><select class="field"><option>Type into a field</option></select><span>Field</span><div style="display:flex;gap:8px"><input class="field" value="Last Name"><button class="btn quiet" style="height:30px;flex:none">${i('aim')}Pick on page</button></div><span>Value</span><div class="field" style="padding-top:4px">${input('last_name')} ${input('unique')}</div><div class="full" style="justify-content:flex-end"><button class="btn quiet">Remove</button><button class="btn">Add step</button></div></div>`)}</ol><span class="grow"></span>
+<div class="foot"><button class="btn">${i('play')}Run</button><button class="btn quiet">Save</button><span class="grow"></span><span class="state">Publish after it passes</span><button class="btn quiet off">Publish</button></div></section>
+<main class="page">${form('last',1)}</main></div>`}
+document.body.innerHTML=S[location.hash.slice(1)||'home'];document.body.style.display='block'
+</script></body></html>
