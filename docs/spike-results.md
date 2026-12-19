@@ -16,8 +16,8 @@ Date: 2026-12-19. Electron 45.8.2, Playwright 1.66.1.
 - Chromium drops session cookies on close. `logins.ts` keeps them encrypted with a Keychain key. A crash or force quit still loses them.
 - Ordinary cookies that a site marks as long-lasting are stored by Chromium without encryption by default. Turn on Electron's cookie encryption fuse before the app is packaged.
 
-## Still to check with the owner, on a Developer Edition org
+## Checked by the owner on real Salesforce, 2026-12-19: all worked
 
-- [ ] Lightning loads fully after a login by hand, including MFA.
-- [ ] Quitting with Cmd+Q and reopening keeps the login.
-- [ ] "List fields" shows the New Lead form's fields by label.
+- [x] Lightning loads fully after a login by hand, including MFA.
+- [x] Quitting with Cmd+Q and reopening keeps the login.
+- [x] "List fields" shows the New Lead form's fields by label.
