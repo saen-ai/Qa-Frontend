@@ -1,2 +1,3 @@
 export const PARTITION = 'persist:dhqa'
-export const TOOLBAR_HEIGHT = 84
+/** Height of the tab strip and address bar. Matches --chrome-height in styles.css. */
+export const CHROME_HEIGHT = 88

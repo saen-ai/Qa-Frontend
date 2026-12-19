@@ -1,19 +1,12 @@
 <!doctype html>
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'">
-<title>DHQA</title>
-<style>
-  body { margin: 0; padding: 8px 12px; font: 13px system-ui; background: #f4f5f7; color: #1c2330 }
-  form { display: flex; gap: 8px }
-  input { flex: 1; padding: 6px 10px; border: 1px solid #b9c0cc; border-radius: 6px; font: inherit }
-  button { padding: 6px 12px; border: 1px solid #b9c0cc; border-radius: 6px; background: #fff; font: inherit }
-  p { margin: 8px 0 0; height: 32px; overflow: auto }
-</style>
-<form id="bar">
-  <button type="button" id="back">Back</button>
-  <input id="url" aria-label="Address" spellcheck="false">
-  <button>Go</button>
-  <button type="button" id="fields">List fields</button>
-</form>
-<p id="result" role="status"></p>
-<script type="module" src="./toolbar.ts"></script>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+    <title>DHQA</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

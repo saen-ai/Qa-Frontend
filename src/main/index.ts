@@ -1,14 +1,16 @@
-// Task 1 proof app: one tab, an address bar and a "List fields" button. Task 2 replaces this window.
-import { app, BaseWindow, ipcMain, session, WebContentsView } from 'electron'
+import { app, BaseWindow, ipcMain, Menu, session, WebContentsView, type MenuItemConstructorOptions } from 'electron'
 import { join } from 'node:path'
-import { chromium } from 'playwright-core'
-import { PARTITION, TOOLBAR_HEIGHT } from './config'
+import { PARTITION } from './config'
 import { restoreLogins, saveLogins } from './logins'
 import { startRelay } from './relay'
+import { Tabs } from './tabs'
 
-if (process.env.DHQA_USER_DATA) app.setPath('userData', process.env.DHQA_USER_DATA)
-
-const isWeb = (url: string) => /^https?:\/\//i.test(url)
+if (process.env.DHQA_USER_DATA) {
+  // Set by the tests: use a throwaway folder, and fail loudly instead of showing a dialog.
+  app.setPath('userData', process.env.DHQA_USER_DATA)
+  process.on('uncaughtException', (e) => { console.error(e); app.exit(70) })
+}
+app.setName('DHQA')
 
 const loginsFile = () => join(app.getPath('userData'), 'logins.bin')
 
@@ -20,53 +22,51 @@ app.on('before-quit', (event) => {
     .catch((e) => console.error(`Could not save logins: ${e.message}`))
     .finally(() => { saved = true; app.quit() })
 })
+app.on('window-all-closed', () => app.quit())
 
 app.whenReady().then(async () => {
-  await restoreLogins(session.fromPartition(PARTITION), loginsFile())
+  const web = session.fromPartition(PARTITION)
+  const allowed = new Set(['clipboard-sanitized-write', 'fullscreen'])
+  web.setPermissionRequestHandler((_wc, permission, answer) => answer(allowed.has(permission)))
+  web.setPermissionCheckHandler((_wc, permission) => allowed.has(permission))
+  await restoreLogins(web, loginsFile())
+
   const relay = await startRelay()
-  const win = new BaseWindow({ width: 1280, height: 860, title: 'DHQA' })
-  const toolbar = new WebContentsView({ webPreferences: { preload: join(import.meta.dirname, '../preload/index.cjs'), sandbox: true } })
-  const page = new WebContentsView({
-    webPreferences: { partition: PARTITION, nodeIntegration: false, contextIsolation: true, sandbox: true, backgroundThrottling: false }
-  })
-  win.contentView.addChildView(toolbar)
-  win.contentView.addChildView(page)
-  const layout = () => {
-    const { width, height } = win.getContentBounds()
-    toolbar.setBounds({ x: 0, y: 0, width, height: TOOLBAR_HEIGHT })
-    page.setBounds({ x: 0, y: TOOLBAR_HEIGHT, width, height: height - TOOLBAR_HEIGHT })
+  const win = new BaseWindow({ width: 1360, height: 900, minWidth: 820, minHeight: 520, title: 'DHQA', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 14 } })
+  const ui = new WebContentsView({ webPreferences: { preload: join(import.meta.dirname, '../preload/index.cjs'), sandbox: true, contextIsolation: true } })
+  win.contentView.addChildView(ui)
+  const fill = () => { const { width, height } = win.getContentBounds(); ui.setBounds({ x: 0, y: 0, width, height }) }
+  win.on('resize', fill)
+  fill()
+
+  const tabs = new Tabs(win)
+  tabs.on('opened', (_id, wc) => relay.attach(wc))
+  tabs.on('changed', (list) => { if (!ui.webContents.isDestroyed()) ui.webContents.send('tabs:changed', list) })
+
+  const focusAddress = () => { ui.webContents.focus(); ui.webContents.send('address:focus') }
+  const newTab = () => { tabs.open(); focusAddress() }
+  const onActive = (action: (id: string) => void) => () => { const id = tabs.activeId(); if (id) action(id) }
+
+  ipcMain.handle('tabs:list', () => tabs.list())
+  ipcMain.on('tabs:open', newTab)
+  ipcMain.on('tabs:navigate', (_e, id: string, input: string) => tabs.navigate(id, input))
+  for (const action of ['close', 'select', 'back', 'forward', 'reload'] as const) {
+    ipcMain.on(`tabs:${action}`, (_e, id: string) => tabs[action](id))
   }
-  win.on('resize', layout)
-  layout()
 
-  page.webContents.setWindowOpenHandler(({ url }) => {
-    if (isWeb(url)) void page.webContents.loadURL(url)
-    return { action: 'deny' }
-  })
-  const showUrl = () => toolbar.webContents.send('url', page.webContents.getURL())
-  page.webContents.on('did-navigate', showUrl)
-  page.webContents.on('did-navigate-in-page', showUrl)
+  const tabMenu: MenuItemConstructorOptions[] = [
+    { label: 'New Tab', accelerator: 'Cmd+T', click: newTab },
+    { label: 'Close Tab', accelerator: 'Cmd+W', click: onActive((id) => tabs.close(id)) },
+    { type: 'separator' },
+    { label: 'Open Address', accelerator: 'Cmd+L', click: focusAddress },
+    { label: 'Reload Page', accelerator: 'Cmd+R', click: onActive((id) => tabs.reload(id)) },
+    { label: 'Back', accelerator: 'Cmd+[', click: onActive((id) => tabs.back(id)) },
+    { label: 'Forward', accelerator: 'Cmd+]', click: onActive((id) => tabs.forward(id)) }
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { role: 'appMenu' }, { label: 'Tab', submenu: tabMenu }, { role: 'editMenu' }, { role: 'windowMenu' }
+  ]))
 
-  ipcMain.handle('go', async (_e, input: string) => {
-    const url = isWeb(input) ? input : `https://${input}`
-    await page.webContents.loadURL(url).catch(() => { /* the page shows its own error */ })
-  })
-  ipcMain.handle('back', () => page.webContents.navigationHistory.goBack())
-  // Labels only: field values are never read.
-  ipcMain.handle('fields', async () => {
-    const browser = await chromium.connectOverCDP(relay.endpoint)
-    try {
-      const tab = browser.contexts()[0].pages()[0]
-      const snapshot = await tab.locator('body').ariaSnapshot()
-      return [...snapshot.matchAll(/- (textbox|combobox|checkbox|searchbox) "([^"]+)"/g)].map((m) => `${m[2]} (${m[1]})`)
-    } finally {
-      await browser.close()
-    }
-  })
-
-  relay.attach(page.webContents)
-  await toolbar.webContents.loadFile(join(import.meta.dirname, '../renderer/index.html'))
-  await page.webContents.loadURL(process.env.DHQA_START_URL ?? 'https://developer.salesforce.com/signup').catch(() => {})
+  await ui.webContents.loadFile(join(import.meta.dirname, '../renderer/index.html'))
+  tabs.open(process.env.DHQA_START_URL || undefined)
 })
-
-app.on('window-all-closed', () => app.quit())

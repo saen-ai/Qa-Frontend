@@ -1,0 +1,48 @@
+:root {
+  --petrol: #17343d;
+  --petrol-soft: #24505c;
+  --bench: #e6ecee;
+  --sheet: #f8fafa;
+  --ink: #14262c;
+  --ink-soft: #526870;
+  --line: #c3cfd3;
+  --action: #0b6477;
+  --pass: #23744a;
+  --fail: #b3322e;
+  --wait: #e0a21b;
+  --chrome-height: 88px;
+}
+* { box-sizing: border-box }
+html, body, #root { height: 100%; margin: 0 }
+body { display: block; overflow: hidden; background: var(--bench); color: var(--ink); font: 500 13px/1.45 'Avenir Next', system-ui, sans-serif }
+button, input, select, textarea { font: inherit; color: inherit }
+:focus-visible { outline: 2px solid var(--wait); outline-offset: 1px }
+.icon { width: 16px; height: 16px; display: block }
+
+.chrome { height: var(--chrome-height); background: var(--petrol); color: #dfe9ec; -webkit-app-region: drag; user-select: none }
+.chrome button, .chrome input { -webkit-app-region: no-drag }
+.tabstrip { display: flex; align-items: flex-end; gap: 4px; height: 44px; padding: 8px 10px 0 86px }
+.tabs { display: flex; min-width: 0; height: 100% }
+.tab { display: flex; align-items: center; min-width: 64px; width: 210px; flex-shrink: 1; border-radius: 8px 8px 0 0; color: #a9c0c7 }
+.tab:hover { color: #fff }
+.tab[data-active] { background: var(--petrol-soft); color: #fff }
+.tab-name { flex: 1; min-width: 0; height: 100%; padding: 0 4px 0 14px; border: 0; background: none; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.tab-close { display: grid; place-items: center; width: 22px; height: 22px; margin-right: 6px; border: 0; border-radius: 50%; background: none; opacity: .7 }
+.tab-close:hover { background: rgb(255 255 255 / .16); opacity: 1 }
+.addressbar { display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 12px; background: var(--petrol-soft) }
+.icon-button { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border: 0; border-radius: 6px; background: none }
+.icon-button:hover:not(:disabled) { background: rgb(255 255 255 / .14) }
+.icon-button:disabled { opacity: .35 }
+.icon-button[data-loading] .icon { animation: turn 1s linear infinite }
+@keyframes turn { to { transform: rotate(360deg) } }
+.address { flex: 1; min-width: 0; height: 30px; margin-left: 8px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--petrol); color: #fff }
+.address::placeholder { color: #a9c0c7 }
+.address:focus { background: #fff; color: var(--ink) }
+
+.stage { height: calc(100% - var(--chrome-height)); overflow: auto }
+.notice { max-width: 480px; padding: 64px 48px }
+.notice h1 { margin: 0 0 8px; font-size: 24px; font-weight: 600; line-height: 1.2; text-wrap: balance }
+.notice p { margin: 0 0 8px; color: var(--ink-soft); font-size: 15px; overflow-wrap: anywhere }
+.button { margin-top: 8px; padding: 7px 14px; border: 0; border-radius: 6px; background: var(--action); color: #fff; font-weight: 600 }
+.button:hover { background: var(--petrol-soft) }
+@media (prefers-reduced-motion: reduce) { .icon-button[data-loading] .icon { animation: none; opacity: .5 } }

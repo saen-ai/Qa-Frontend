@@ -5,12 +5,12 @@
   "type": "module",
   "main": "out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
-    "test:app": "DHQA_HARNESS=1 electron-vite build && playwright test"
+    "test:app": "DHQA_HARNESS=1 electron-vite build && playwright test",
+    "shots": "playwright test -c tests/shots"
   },
   "dependencies": {
     "playwright-core": "^1.66.1",
