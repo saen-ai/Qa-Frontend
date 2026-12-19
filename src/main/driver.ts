@@ -56,12 +56,14 @@ export class PageDriver {
   url(): string { return this.wc.isDestroyed() ? '' : this.wc.getURL() }
 
   async open(url: string, ms = 30_000): Promise<void> {
+    const before = this.url()
     try {
       await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: ms })
     } catch (e) {
       const reason = String((e as Error).message).split('\n')[0]
       if (!/interrupted by another navigation|ERR_ABORTED/.test(reason)) throw new ActionError('failed', `Could not open ${url}: ${/net::\w+/.exec(reason)?.[0] ?? (/Timeout/.test(reason) ? 'it took too long' : 'the tab did not respond')}`)
       await this.page.waitForLoadState('domcontentloaded')
+      if (this.url() === before && before !== url) throw new ActionError('failed', `Could not open ${url}: the page showing now would not let go.`)
     }
   }
 

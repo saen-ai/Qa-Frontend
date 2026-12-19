@@ -198,3 +198,14 @@ test('closing the working tab is reported', async ({ rig }) => {
   await rig.app.evaluate(() => { const { tabs } = (globalThis as any).dhqa; tabs.close(tabs.activeId()) })
   expect(await waiting).toContain('tab was closed')
 })
+
+test('an unsaved form does not stop DHQA from opening the next page or reloading', async ({ rig }) => {
+  for (const next of [{ action: 'open_page', value: `${rig.site}/basic.html` }, { action: 'reload' }]) {
+    await rig.open('/dirty.html')
+    await rig.act({ action: 'click', target: box('Note') })
+    await rig.act({ action: 'type', target: box('Note'), value: 'x' })
+    await rig.act(next)
+    if (next.action === 'open_page') await rig.act({ action: 'wait_for', target: button('Save') })
+    else await rig.act({ action: 'check', check: { kind: 'field_equals', expected: '', target: box('Note') } })
+  }
+})

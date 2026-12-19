@@ -90,3 +90,23 @@ test('a crash after that does not lose the login', async ({ site, userData }) =>
   await expect(third.ui.getByRole('tab')).toHaveText(['Signed in'])
   await third.app.close()
 })
+
+test('leaving an unsaved form asks the owner first', async ({ site, userData }) => {
+  const { app, ui } = await launch(userData, `${site}/dirty.html`)
+  const page = await webPage(app, '/dirty.html')
+  await page.getByLabel('Note').click()
+  await page.getByLabel('Note').pressSequentially('x')
+  const answer = (button: number) => app.evaluate(({ dialog }, b) => {
+    dialog.showMessageBoxSync = () => { (globalThis as any).asked = ((globalThis as any).asked ?? 0) + 1; return b }
+  }, button)
+  const address = ui.getByRole('textbox', { name: 'Address' })
+  const go = async () => { await address.fill(`${site}/basic.html`); await address.press('Enter') }
+  await answer(1)
+  await go()
+  await expect.poll(() => app.evaluate(() => (globalThis as any).asked)).toBe(1)
+  await expect(ui.getByRole('tab')).toHaveText(['Unsaved'])
+  await answer(0)
+  await go()
+  await expect(ui.getByRole('tab')).toHaveText(['Basic'])
+  await app.close()
+})

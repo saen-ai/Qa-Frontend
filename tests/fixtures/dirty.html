@@ -1,0 +1,8 @@
+<!doctype html>
+<title>Unsaved</title>
+<label>Note <input></label>
+<script>
+  let dirty = false
+  document.querySelector('input').oninput = () => { dirty = true }
+  addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault() })
+</script>

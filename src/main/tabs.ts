@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { WebContentsView, type BaseWindow, type WebContents } from 'electron'
+import { dialog, WebContentsView, type BaseWindow, type WebContents } from 'electron'
 import type { TabInfo } from '../shared'
 import { toUrl } from './address'
 import { ACTIVITY_HEIGHT, CHROME_HEIGHT, FRAME, PARTITION } from './config'
@@ -15,6 +15,8 @@ export class Tabs extends EventEmitter {
   private active: string | null = null
   private inset = { left: 0, busy: false }
   private nextId = 1
+  /** Tabs where DHQA itself is moving on, so an unsaved form should not stop it. */
+  readonly leaving = new Set<string>()
 
   constructor(private win: BaseWindow) {
     super()
@@ -108,6 +110,12 @@ export class Tabs extends EventEmitter {
     wc.setWindowOpenHandler(({ url }) => {
       if (isWeb(url)) this.open(url)
       return { action: 'deny' }
+    })
+    wc.on('will-prevent-unload', (event) => {
+      const leave = this.leaving.has(tab.id) || dialog.showMessageBoxSync(this.win, {
+        type: 'question', message: 'Leave this page?', detail: 'Changes you made may not be saved.', buttons: ['Leave', 'Stay'], defaultId: 0, cancelId: 1
+      }) === 0
+      if (leave) event.preventDefault() // here, this means: let the page go
     })
     wc.on('did-start-loading', changed)
     wc.on('did-stop-loading', changed)

@@ -250,9 +250,9 @@ export class Control extends EventEmitter {
     const ms = a.timeoutMs
     const need = () => { if (!target) throw new ActionError('failed', `Say which control to use for ${a.action}.`); return target }
     switch (a.action) {
-      case 'open_page': await driver.open(value); return `Opened ${driver.url()}`
-      case 'reload': await driver.reload(); return 'Reloaded'
-      case 'go_back': await driver.back(); return 'Went back'
+      case 'open_page': await this.leave(() => driver.open(value)); return `Opened ${driver.url()}`
+      case 'reload': await this.leave(() => driver.reload()); return 'Reloaded'
+      case 'go_back': await this.leave(() => driver.back()); return 'Went back'
       case 'click': await driver.click(need(), ms); return `Clicked "${label}"`
       case 'type': {
         const text = () => secret ? this.secrets.reveal(secret, new URL(driver.url()).host) : value
@@ -278,6 +278,13 @@ export class Control extends EventEmitter {
         return `Untrusted page content from ${new URL(driver.url()).host}:\n${text}`
       }
     }
+  }
+
+  /** Moves to another page even if the one showing has unsaved changes. */
+  private async leave(go: () => Promise<void>): Promise<void> {
+    const tab = this.workTab!
+    this.tabs.leaving.add(tab)
+    try { await go() } finally { this.tabs.leaving.delete(tab) }
   }
 
   private guard(info: { action: string; targetName?: string; destination?: string }, driver: PageDriver) {

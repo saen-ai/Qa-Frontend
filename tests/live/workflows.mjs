@@ -24,6 +24,6 @@ export const workflows = [
     [step.type('Last Name', NAME), step.type('Company', '{{input.company}}'), step.click('Save'), step.address('/view'), step.save('lead_url'), step.reload(), step.shows(NAME)]),
   workflow('lead_needs_last_name', 'Checks that Salesforce refuses a Lead without a last name.', '/lightning/o/Lead/new',
     [input('company', 'DHQA Test Co')],
-    [step.type('Company', '{{input.company}}'), step.click('Save'), step.error('Complete this field.')])
+    [step.type('Company', '{{input.company}}'), step.click('Save'), step.error('Complete this field.'), step.click('Cancel')])
 ]
 export { box, button, input, NAME, step, workflow }
