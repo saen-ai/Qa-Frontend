@@ -118,14 +118,14 @@ export function Settings() {
             <button className="button quiet" onClick={() => dhqa.sites.remove(s.host)}>Remove</button></li>
         ))}</ul> : <p className="empty">Open a site, then press Approve site in the address bar.</p>}
         <h2 className="section">Test files</h2>
-        <p className="empty">Copies DHQA keeps for Upload steps. It can never upload anything else from your Mac.</p>
+        <p className="empty">Copies DHQA keeps for Upload steps. It can never upload anything else from your computer.</p>
         <ul className="lines">{files.map((f) => (
           <li key={f.name} className="line"><div><strong>{f.name}</strong><p>{f.size < 1024 ? `${f.size} bytes` : f.size < 1048576 ? `${Math.round(f.size / 1024)} KB` : `${(f.size / 1048576).toFixed(1)} MB`}</p></div>
             <button className="button quiet" onClick={() => dhqa.files.remove(f.name).then(load)}>Remove</button></li>
         ))}</ul>
-        <button className="button quiet" onClick={() => dhqa.files.choose().then(load, (e) => setError(e.message))}>Add a file from this Mac</button>
+        <button className="button quiet" onClick={() => dhqa.files.choose().then(load, (e) => setError(e.message))}>Add a file from this computer</button>
         <h2 className="section">Saved passwords</h2>
-        <p className="empty">Kept encrypted on this Mac. Each one is typed only into a password field on its own site, and never shown again.</p>
+        <p className="empty">Kept encrypted on this computer. Each one is typed only into a password field on its own site, and never shown again.</p>
         <ul className="lines">{secrets.map((s) => (
           <li key={s.name} className="line"><div><strong>{s.name}</strong><p>{s.host}</p></div>
             <button className="button quiet" onClick={() => dhqa.secrets.remove(s.name).then(load)}>Remove</button></li>

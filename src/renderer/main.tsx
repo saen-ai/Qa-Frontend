@@ -78,4 +78,5 @@ function App() {
   )
 }
 
+document.documentElement.dataset.platform = dhqa.platform
 createRoot(document.getElementById('root')!).render(<App />)

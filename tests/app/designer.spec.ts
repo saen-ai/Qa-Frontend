@@ -1,6 +1,7 @@
 import { test as base, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
-import { rmSync, writeFileSync } from 'node:fs'
+import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { backendDir } from '../../scripts/backend-dir.mjs'
 import { startFixtures } from '../fixtures/server'
 import { launch, removeDir, tempDir, webPage } from './launch'
 
@@ -18,6 +19,8 @@ const test = base.extend<{ desk: Desk }>({
     removeDir(dir)
   }
 })
+
+test.skip(!existsSync(backendDir(join(import.meta.dirname, '../..'))), 'needs the backend repo beside this one')
 
 async function create(ui: Page, name = 'create lead') {
   await ui.getByRole('button', { name: 'New workflow' }).click()
@@ -274,7 +277,7 @@ test('the speed can be changed during a run, is remembered, and the bar says wha
   await expect(ui.getByRole('combobox', { name: 'Speed' }).locator('option:checked')).toHaveText('Slow')
 })
 
-test('upload a file from this Mac, even after the original is gone', async ({ desk }) => {
+test('upload a file from this computer, even after the original is gone', async ({ desk }) => {
   const { ui, app, site, dir } = desk
   const original = join(dir, 'contract.txt')
   writeFileSync(original, 'hello')
@@ -283,7 +286,7 @@ test('upload a file from this Mac, even after the original is gone', async ({ de
   await create(ui, 'attach file')
   await ui.getByLabel('Start page').fill(`${site}/upload.html`)
   await add(ui, 'Upload a file', { Control: 'Upload Files' })
-  await ui.getByRole('button', { name: 'From this Mac' }).click()
+  await ui.getByRole('button', { name: 'From this computer' }).click()
   await expect(steps(ui)).toHaveText(['Upload contract.txt with Upload Files'])
   rmSync(original)
   await add(ui, 'Check something', { Text: 'contract.txt says hello' })

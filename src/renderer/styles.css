@@ -17,7 +17,7 @@
 }
 * { box-sizing: border-box }
 html, body, #root { height: 100%; margin: 0 }
-body { display: block; overflow: hidden; background: var(--bench); color: var(--ink); font: 500 13px/1.45 'Avenir Next', system-ui, sans-serif }
+body { display: block; overflow: hidden; background: var(--bench); color: var(--ink); font: 500 13px/1.45 'Avenir Next', 'Segoe UI', system-ui, sans-serif }
 button, input, select, textarea { font: inherit; color: inherit }
 :focus-visible { outline: 2px solid var(--wait); outline-offset: 1px }
 .icon { width: 16px; height: 16px; display: block }
@@ -25,6 +25,7 @@ button, input, select, textarea { font: inherit; color: inherit }
 .chrome { height: var(--chrome-height); background: var(--petrol); color: #dfe9ec; -webkit-app-region: drag; user-select: none }
 .chrome button, .chrome input { -webkit-app-region: no-drag }
 .tabstrip { display: flex; align-items: flex-end; gap: 4px; height: 44px; padding: 8px 10px 0 86px }
+html:not([data-platform=darwin]) .tabstrip { padding: 8px 150px 0 12px }
 .tabs { display: flex; min-width: 0; height: 100% }
 .tab { display: flex; align-items: center; min-width: 64px; width: 210px; flex-shrink: 1; border-radius: 8px 8px 0 0; color: #a9c0c7 }
 .tab:hover { color: #fff }

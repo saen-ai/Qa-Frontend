@@ -15,6 +15,7 @@ async function ask<T>(channel: string, ...args: unknown[]): Promise<T> {
 const tell = (channel: string) => (...args: unknown[]) => ipcRenderer.send(channel, ...args)
 
 const bridge: DhqaBridge = {
+  platform: process.platform,
   tabs: {
     list: () => ask('tabs:list'),
     onChange: (show) => listen('tabs:changed', show),

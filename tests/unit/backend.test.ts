@@ -1,14 +1,15 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, test } from 'vitest'
+import { backendDir } from '../../scripts/backend-dir.mjs'
 import { Backend } from '../../src/main/backend'
 
 let running: Backend[] = []
 const make = (...args: ConstructorParameters<typeof Backend>) => { const b = new Backend(...args); running.push(b); return b }
 afterEach(() => { running.forEach((b) => b.quit()); running = [] })
 const temp = () => mkdtempSync(join(tmpdir(), 'dhqa-'))
-const real = join(import.meta.dirname, '../../../DH Qa Backend ')
+const real = backendDir(join(import.meta.dirname, '../..'))
 
 /** A stand-in backend that reports the given contract version. */
 function fake(version: string) {
@@ -18,7 +19,7 @@ function fake(version: string) {
   return make(dir, dir, [process.execPath, 'fake.mjs'])
 }
 
-test('starts the real backend, saves a workflow, and stops it again', async () => {
+test.skipIf(!existsSync(real))('starts the real backend, saves a workflow, and stops it again', async () => {
   const b = make(real, temp())
   await b.start()
   expect(b.state()).toEqual({ status: 'ready', message: '' })

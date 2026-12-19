@@ -1,4 +1,7 @@
 import { test as base, expect, type Page } from '@playwright/test'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { backendDir } from '../../scripts/backend-dir.mjs'
 import { startFixtures } from '../fixtures/server'
 import { launch, removeDir, tempDir, webPage } from './launch'
 
@@ -16,6 +19,8 @@ const test = base.extend<{ desk: { ui: Page; site: string } }>({
     removeDir(dir)
   }
 })
+
+test.skip(!existsSync(backendDir(join(import.meta.dirname, '../..'))), 'needs the backend repo beside this one')
 
 const step = (action: string, more: object) => ({ action, ...more })
 const click = (name: string) => step('click', { target: { role: 'button', name }, timeout_ms: 1500 })

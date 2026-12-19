@@ -3,7 +3,7 @@ import { basename, join, parse } from 'node:path'
 
 /**
  * Files the owner chose for uploading, kept as copies inside DHQA's own folder.
- * Steps refer to them by name, so nothing else on the Mac can ever be uploaded.
+ * Steps refer to them by name, so nothing else on the computer can ever be uploaded.
  */
 export class TestFiles {
   constructor(private dir: string) {}

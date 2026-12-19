@@ -33,6 +33,6 @@ test('short values and bad names are refused', () => {
   expect(() => s.set('Bad Name', 'h', '1234567')).toThrow(/name/i)
 })
 test('nothing is saved without encryption', () =>
-  expect(() => new Secrets(file, { ...vault, isEncryptionAvailable: () => false }).set('a', 'h', '1234567')).toThrow(/Keychain/))
+  expect(() => new Secrets(file, { ...vault, isEncryptionAvailable: () => false }).set('a', 'h', '1234567')).toThrow(/cannot encrypt/))
 test('list shows names and sites only', () => expect(s.list()).toEqual([{ name: 'pw', host: 'a.develop.my.salesforce.com' }]))
 test('remove forgets it', () => { s.remove('pw'); expect(new Secrets(file, vault).list()).toEqual([]) })

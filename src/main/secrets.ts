@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { relatedHosts } from './policy'
 
-/** The part of Electron's safeStorage we use; its key lives in the macOS Keychain. */
+/** The part of Electron's safeStorage we use; its key is kept by macOS or Windows. */
 export interface Vault { isEncryptionAvailable(): boolean; encryptString(text: string): Buffer; decryptString(data: Buffer): string }
 interface Entry { host: string; data: string }
 
@@ -13,14 +13,14 @@ export class Secrets {
   constructor(private file: string, private vault: Vault) {
     try { this.entries = JSON.parse(readFileSync(file, 'utf8')) } catch { /* first launch */ }
     for (const [name, { data }] of Object.entries(this.entries)) {
-      try { this.values.set(name, vault.decryptString(Buffer.from(data, 'base64'))) } catch { /* Keychain key changed: set it again */ }
+      try { this.values.set(name, vault.decryptString(Buffer.from(data, 'base64'))) } catch { /* the key changed: set it again */ }
     }
   }
 
   set(name: string, host: string, value: string): void {
     if (!/^[a-z][a-z0-9_]{0,47}$/.test(name)) throw new Error('Use lowercase letters, numbers and underscores for the name.')
     if (value.length < 6) throw new Error('A password needs at least 6 characters here.')
-    if (!this.vault.isEncryptionAvailable()) throw new Error('The macOS Keychain is not available, so the password was not saved.')
+    if (!this.vault.isEncryptionAvailable()) throw new Error('This computer cannot encrypt passwords right now, so it was not saved.')
     this.entries[name] = { host, data: this.vault.encryptString(value).toString('base64') }
     this.values.set(name, value)
     this.save()

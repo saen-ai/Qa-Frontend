@@ -25,6 +25,7 @@ export interface RunRequest { workflowId: string; inputs: Record<string, string>
 export type Off = () => void
 
 export interface DhqaBridge {
+  platform: string
   tabs: {
     list(): Promise<TabState[]>
     onChange(show: (tabs: TabState[]) => void): Off

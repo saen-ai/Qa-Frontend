@@ -97,6 +97,7 @@ test('two tabs are controlled separately', async ({ endpoint }) => {
 
 for (const entry of ['.', 'out/main/harness.js']) {
   test(`no debugging port is open: ${entry === '.' ? 'the app' : 'while tabs are controlled'}`, async ({ userData }) => {
+    test.skip(process.platform === 'win32', 'uses lsof and pgrep')
     const site = await startFixtures()
     const electron = createRequire(import.meta.url)('electron') as unknown as string
     const child = spawn(electron, ['--use-mock-keychain', entry], {

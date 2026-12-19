@@ -3,6 +3,8 @@ import { randomBytes } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
+import { homedir } from 'node:os'
+import { delimiter, join } from 'node:path'
 
 export type BackendState = { status: 'starting' | 'ready' | 'failed'; message: string }
 export const CONTRACT_VERSION = '1'
@@ -11,6 +13,15 @@ const freePort = () => new Promise<number>((resolve, reject) => {
   const server = createServer().once('error', reject)
   server.listen(0, '127.0.0.1', () => { const { port } = server.address() as AddressInfo; server.close(() => resolve(port)) })
 })
+
+/** Only what programs need to run, so nothing private in the owner's environment is passed on. */
+function basicEnv(): Record<string, string> {
+  const keep = ['HOME', 'TMPDIR', 'SystemRoot', 'SystemDrive', 'ComSpec', 'PATHEXT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'TEMP', 'TMP']
+  const kept = Object.fromEntries(keep.flatMap((name) => process.env[name] ? [[name, process.env[name]]] : []))
+  // Apps opened from the Finder or Start menu can miss the usual places for uv.
+  const PATH = [process.env.PATH, join(homedir(), '.local', 'bin'), ...(process.platform === 'win32' ? [] : ['/opt/homebrew/bin', '/usr/local/bin'])].join(delimiter)
+  return { ...kept, PATH, LANG: 'en_US.UTF-8', PYTHONUTF8: '1' }
+}
 
 /** Starts the Python backend and talks to it. Its address and token never leave the main process. */
 export class Backend extends EventEmitter {
@@ -33,11 +44,10 @@ export class Backend extends EventEmitter {
     this.base = `http://127.0.0.1:${port}`
     this.errors = ''
     const [program, ...args] = this.command
-    // Finder starts apps with a short PATH that misses the usual places for uv.
-    const PATH = [process.env.PATH, `${process.env.HOME}/.local/bin`, '/opt/homebrew/bin', '/usr/local/bin'].join(':')
     const child = spawn(program, args, {
       cwd: this.dir, stdio: ['ignore', 'ignore', 'pipe'],
-      env: { PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, LANG: 'en_US.UTF-8', DHQA_API_TOKEN: this.token, DHQA_PORT: String(port), DHQA_DATA_DIR: this.dataDir, DHQA_BROWSER_PID: String(process.pid) }
+      windowsHide: true,
+      env: { ...basicEnv(), DHQA_API_TOKEN: this.token, DHQA_PORT: String(port), DHQA_DATA_DIR: this.dataDir, DHQA_BROWSER_PID: String(process.pid) }
     })
     this.child = child
     child.stderr!.on('data', (d) => { this.errors = (this.errors + d).slice(-2000) })
@@ -61,7 +71,10 @@ export class Backend extends EventEmitter {
   stop(): void {
     const child = this.child
     this.child = null
-    child?.kill('SIGTERM')
+    if (!child?.pid) return
+    // On Windows, ending uv would leave the Python process it started behind.
+    if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true })
+    else child.kill('SIGTERM')
   }
   quit(): void { this.quitting = true; this.stop() }
 

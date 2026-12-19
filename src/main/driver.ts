@@ -134,7 +134,7 @@ export class PageDriver {
   async upload(t: Target, path: string, ms = DEFAULT_MS): Promise<void> {
     await this.using(t, ms, async (el, left) => {
       if (await el.evaluate((node) => node instanceof HTMLInputElement && node.type === 'file')) return el.setInputFiles(path, { timeout: left })
-      // The page opens the Mac's file window from its own code. Playwright steps in before it appears.
+      // The page opens the system's file window from its own code. Playwright steps in before it appears.
       const asked = this.page.waitForEvent('filechooser', { timeout: Math.min(left, 5000) }).catch(() => null)
       await el.click({ timeout: left })
       const chooser = await asked

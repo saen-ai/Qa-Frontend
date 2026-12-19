@@ -185,9 +185,9 @@ function FileField({ value, onChange }: { value: string; onChange(name: string):
         {missing && <option value={value}>{value}</option>}
         {files?.map((f) => <option key={f.name}>{f.name}</option>)}
       </select>
-      <button type="button" className="button quiet" onClick={choose}>From this Mac</button>
+      <button type="button" className="button quiet" onClick={choose}>From this computer</button>
     </>}</Row>
-    {missing && <p className="why full" role="alert">DHQA does not have a copy of {value} yet. Press From this Mac and choose it once.</p>}
+    {missing && <p className="why full" role="alert">DHQA does not have a copy of {value} yet. Press From this computer and choose it once.</p>}
     {error && <p className="why full" role="alert">{error}</p>}
   </>
 }
