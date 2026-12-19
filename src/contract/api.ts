@@ -144,6 +144,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/suites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Suites */
+        get: operations["list_suites_suites_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suites/{suite_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save Suite */
+        put: operations["save_suite_suites__suite_id__put"];
+        post?: never;
+        /** Delete Suite */
+        delete: operations["delete_suite_suites__suite_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suites/{suite_id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Suite Plan */
+        get: operations["suite_plan_suites__suite_id__plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suite-results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Suite Results */
+        get: operations["list_suite_results_suite_results_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suite-results/{result_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save Suite Result */
+        put: operations["save_suite_result_suite_results__result_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -291,6 +377,98 @@ export interface components {
             message?: string;
             /** Screenshot */
             screenshot?: string | null;
+        };
+        /** Suite */
+        Suite: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Items
+             * @default []
+             */
+            items?: components["schemas"]["SuiteItem"][];
+        };
+        /** SuiteItem */
+        SuiteItem: {
+            /** Key */
+            key: string;
+            /** Workflow Id */
+            workflow_id: string;
+            /**
+             * Inputs
+             * @default {}
+             */
+            inputs?: {
+                [key: string]: string;
+            };
+        };
+        /** SuiteItemResult */
+        SuiteItemResult: {
+            /** Key */
+            key: string;
+            /**
+             * Workflow Name
+             * @default
+             */
+            workflow_name?: string;
+            /** Status */
+            status: ("running" | "waiting_for_human" | "passed" | "failed" | "could_not_run" | "stopped") | ("skipped" | "waiting");
+            /** Run Id */
+            run_id?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Seconds */
+            seconds?: number | null;
+        };
+        /**
+         * SuitePlan
+         * @description Everything the browser needs to run a suite, or the reasons it cannot.
+         */
+        SuitePlan: {
+            suite: components["schemas"]["Suite"];
+            /** Items */
+            items: components["schemas"]["SuitePlanItem"][];
+            /** Problems */
+            problems: string[];
+        };
+        /** SuitePlanItem */
+        SuitePlanItem: {
+            /** Key */
+            key: string;
+            /** Inputs */
+            inputs: {
+                [key: string]: string;
+            };
+            workflow: components["schemas"]["Workflow"];
+            /** Library */
+            library: {
+                [key: string]: components["schemas"]["Workflow"];
+            };
+        };
+        /** SuiteResult */
+        SuiteResult: {
+            /** Id */
+            id: string;
+            /** Suite Id */
+            suite_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "waiting_for_human" | "passed" | "failed" | "could_not_run" | "stopped";
+            /**
+             * Items
+             * @default []
+             */
+            items?: components["schemas"]["SuiteItemResult"][];
+            /** Started At */
+            started_at?: string | null;
+            /** Seconds */
+            seconds?: number | null;
+            /** Report Path */
+            report_path?: string | null;
         };
         /** Target */
         Target: {
@@ -737,6 +915,188 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_suites_suites_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Suite"][];
+                };
+            };
+        };
+    };
+    save_suite_suites__suite_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suite_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Suite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Suite"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_suite_suites__suite_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suite_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    suite_plan_suites__suite_id__plan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suite_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuitePlan"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_suite_results_suite_results_get: {
+        parameters: {
+            query?: {
+                suite_id?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuiteResult"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_suite_result_suite_results__result_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                result_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuiteResult"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuiteResult"];
                 };
             };
             /** @description Validation Error */

@@ -7,11 +7,12 @@ import { Designer } from './Designer'
 import { Icon, type IconName } from './icons'
 import { Runs, Settings, WorkflowList } from './Panels'
 import { ActivityBar, Stage } from './Stage'
+import { Suites } from './Suites'
 import { Toolbar } from './Toolbar'
 import './styles.css'
 
-type Section = 'workflows' | 'runs' | 'settings'
-const RAIL: [Section, string, IconName][] = [['workflows', 'Workflows', 'workflow'], ['runs', 'Runs', 'runs'], ['settings', 'Settings', 'settings']]
+type Section = 'workflows' | 'suites' | 'runs' | 'settings'
+const RAIL: [Section, string, IconName][] = [['workflows', 'Workflows', 'workflow'], ['suites', 'Suites', 'suite'], ['runs', 'Runs', 'runs'], ['settings', 'Settings', 'settings']]
 const RAIL_WIDTH = 76
 const clampWidth = (px: number) => Math.round(Math.min(Math.max(px, 380), Math.max(380, window.innerWidth - RAIL_WIDTH - 360)))
 
@@ -35,7 +36,7 @@ function App() {
   useEffect(() => { localStorage.setItem('panel', String(width)) }, [width])
 
   const load = useCallback(() => { void dhqa.backend.request<Workflow[]>('GET', '/workflows').then(setWorkflows).catch(() => {}) }, [])
-  useEffect(() => { if (backend.status === 'ready') load() }, [backend.status, load])
+  useEffect(() => { if (backend.status === 'ready') load() }, [backend.status, section, load])
   const onSaved = useCallback((w: Workflow) => setWorkflows((all) => all.map((x) => x.id === w.id ? w : x)), [])
   const open = workflows.find((w) => w.id === openId)
 
@@ -62,6 +63,7 @@ function App() {
               <p className="sub" role={backend.status === 'failed' ? 'alert' : 'status'}>{backend.message}</p>
               {backend.status === 'failed' && <button className="button" onClick={() => dhqa.backend.restart()}>Try again</button>}</div>
           ) : section === 'runs' ? <Runs workflows={workflows} />
+            : section === 'suites' ? <Suites workflows={workflows} busy={activity.kind !== 'idle'} />
             : open ? <Designer key={open.id} workflow={open} workflows={workflows} activeTab={active} recording={activity.kind === 'recording'} onSaved={onSaved} onBack={() => { setOpenId(null); load() }} />
               : <WorkflowList workflows={workflows} onOpen={setOpenId} onChanged={load} />}
           <div className="resizer" role="separator" aria-orientation="vertical" aria-label="Panel width" tabIndex={0} onPointerDown={resize}

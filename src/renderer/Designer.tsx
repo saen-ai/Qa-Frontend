@@ -5,6 +5,7 @@ import { dhqa } from './bridge'
 import { History } from './History'
 import { Icon } from './icons'
 import { Sentence } from './Sentence'
+import { Speed } from './Speed'
 import { StepEditor, type Insertables } from './StepEditor'
 import { nextId, renameInput, toName, withIds, withOutputs } from './steps'
 
@@ -232,17 +233,6 @@ export function Designer({ workflow, workflows, activeTab, recording, onSaved, o
       </footer>
     </section>
   )
-}
-
-const SPEEDS: [string, number][] = [['Fast', 0], ['Slow', 1000], ['Slowest', 2500]]
-
-/** Works during a run too, so the owner can slow down for the interesting part. */
-function Speed() {
-  const [pace, setPace] = useState(() => Number(localStorage.getItem('pace')) || 0)
-  useEffect(() => { dhqa.runs.setPace(pace); localStorage.setItem('pace', String(pace)) }, [pace])
-  return <select className="speed" aria-label="Speed" title="How fast DHQA works" value={pace} onChange={(e) => setPace(Number(e.target.value))}>
-    {SPEEDS.map(([label, ms]) => <option key={label} value={ms}>{label}</option>)}
-  </select>
 }
 
 /** Problems name steps by their hidden ID; people see step numbers. */

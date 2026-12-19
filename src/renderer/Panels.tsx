@@ -6,12 +6,13 @@ import { RunRow } from './History'
 import { Icon } from './icons'
 import { toName } from './steps'
 
-function Ticks({ runs }: { runs: RunResult[] }) {
+/** The last ten results, oldest first. */
+export function Ticks({ runs }: { runs: { id: string; status: string }[] }) {
   const last = runs.slice(0, 10).reverse()
   const passed = last.filter((r) => r.status === 'passed').length
   return <span className="ticks" role="img" aria-label={last.length ? `${passed} of the last ${last.length} runs passed` : 'Not run yet'}>
     {Array.from({ length: 10 - last.length }, (_, i) => <i key={`n${i}`} data-status="none" />)}
-    {last.map((r) => <i key={r.run_id} data-status={r.status} />)}
+    {last.map((r) => <i key={r.id} data-status={r.status} />)}
   </span>
 }
 
@@ -53,7 +54,7 @@ export function WorkflowList({ workflows, onOpen, onChanged }: { workflows: Work
               <strong>{w.name}</strong>
               <span>{w.description || `${w.steps.length} ${w.steps.length === 1 ? 'step' : 'steps'}`}</span>
             </button>
-            <div className="wf-side"><Ticks runs={runs.filter((r) => r.workflow_id === w.id)} />
+            <div className="wf-side"><Ticks runs={runs.filter((r) => r.workflow_id === w.id).map((r) => ({ id: r.run_id, status: r.status }))} />
               <span className="state" data-status={w.status}>{{ draft: 'Draft', tested: 'Tested', published: 'Published' }[w.status]}</span></div>
             {deleting === w.id
               ? <span className="confirm"><button className="button danger" onClick={() => remove(w.id)}>Delete {w.name}</button><button className="button quiet" onClick={() => setDeleting(null)}>Keep it</button></span>

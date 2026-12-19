@@ -154,6 +154,7 @@ h1, h2, p { margin: 0 }
 .step[data-off] .step-text { opacity: .5; text-decoration: line-through }
 .step-body { flex: 1; min-width: 0 }
 .step-line { display: flex; align-items: flex-start; gap: 4px }
+.step-line .state { padding-top: 5px }
 .step-text { flex: 1; min-width: 0; padding: 3px 6px; margin-left: -6px; border: 0; border-radius: 5px; background: none; font-size: 14px; line-height: 1.5; text-align: left; overflow-wrap: anywhere }
 .step-text:hover:enabled { background: var(--bench) }
 .step-text strong { font-weight: 600 }
@@ -172,7 +173,9 @@ h1, h2, p { margin: 0 }
 .add-step { display: flex; align-items: center; gap: 6px; margin: 8px 0 24px; padding: 7px 14px 7px 5px; border: 0; border-radius: 6px; background: none; color: var(--action); font-weight: 600 }
 .add-step:hover:enabled { background: var(--bench) }
 .add-step .icon { margin-right: 10px }
+.add-row { display: flex; gap: 8px; padding: 12px 0 24px 38px }
 .why { margin: 6px 0; padding: 9px 12px; border-radius: 6px; background: #f8e4e2; color: #7d1f1c; overflow-wrap: anywhere }
+.why[data-mild] { background: var(--bench); color: var(--ink-soft) }
 .panel-foot { padding: 12px 22px; border-top: 1px solid var(--line) }
 .todo { margin-bottom: 10px; color: var(--wait-ink) }
 .todo summary { cursor: pointer; font-weight: 600 }

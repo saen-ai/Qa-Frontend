@@ -3,14 +3,15 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, ipcMain, safeStorage } from 'electron'
-import type { RunPlan, RunResult } from '../contract/types'
+import type { RunPlan, RunResult, SuitePlan, SuiteResult, Workflow } from '../contract/types'
 import type { Activity, RunRequest, Site, TabInfo, TabState } from '../shared'
 import { Backend } from './backend'
 import { backendDir } from './config'
 import { Control } from './control'
 import { hostKind, Policy, relatedHosts, siteLabel } from './policy'
-import { WorkflowRunner } from './runner'
+import { WorkflowRunner, type RunOptions } from './runner'
 import { Secrets } from './secrets'
+import { SuiteRunner } from './suites'
 import type { Tabs } from './tabs'
 
 const VERBS: Record<string, string> = {
@@ -99,34 +100,76 @@ export function startWorkbench(tabs: Tabs, dataDir: string, send: (channel: stri
   const partial = new Set<string>()
   const totals = new Map<string, number>()
   const save = (run: RunResult) => backend.request('PUT', `/runs/${run.run_id}`, run)
+  const finished = new Map<string, (run: RunResult) => void>()
+  let inSuite = '' // for example "Lead tests, 3 of 8: create_lead", while a suite runs
+  const working = (id: string, done: number) => {
+    const at = `step ${Math.min(done + 1, totals.get(id)!)} of ${totals.get(id)}`
+    return inSuite ? `${inSuite}, ${at}` : `DHQA is working on ${at}`
+  }
   runner.on('changed', (run: RunResult) => {
     const busy = isBusy(run.status)
-    running = busy ? `DHQA is working on step ${Math.min(run.steps.length + 1, totals.get(run.run_id)!)} of ${totals.get(run.run_id)}` : ''
+    running = busy ? working(run.run_id, run.steps.length) : inSuite
     if (!busy) waiting = doing = ''
     refresh()
-    const show = () => send('runs:changed', run)
+    const show = () => {
+      send('runs:changed', run)
+      finished.get(run.run_id)?.(run)
+    }
     // Save a finished run first, so the screens see the workflow as tested straight away.
-    if (busy || partial.has(run.run_id)) show()
+    if (busy) send('runs:changed', run)
+    else if (partial.has(run.run_id)) show()
     else save(run).catch((e) => console.error(`Could not save the run: ${e.message}`)).finally(show)
   })
-  answer('runs:start', async ({ workflowId, inputs, from, to }: RunRequest) => {
+  const begin = (workflow: Workflow, inputs: Record<string, string>, steps: number, options: RunOptions) => {
+    const id = randomUUID()
+    totals.set(id, steps)
+    const values = Object.fromEntries(workflow.inputs.map((i) => [i.name, inputs[i.name] || i.default || '']))
+    const run = runner.start(workflow, values, id, options)
+    running = working(id, 0)
+    refresh()
+    return run
+  }
+  const makeReady = () => {
     if (recording) throw new Error('Stop recording first.')
+    if (suites.isActive()) throw new Error('A suite is running. Wait for it to finish, or stop it.')
     if (picking) control.cancelPick()
+    control.allow() // the owner pressed Run
+  }
+  answer('runs:start', async ({ workflowId, inputs, from, to }: RunRequest) => {
     const { workflow, library, problems } = await backend.request<RunPlan>('GET', `/workflows/${workflowId}/plan`)
     const isPartial = !!(from || to)
     if (problems.length && !isPartial) throw new Error(`Fix this first: ${problems.join('. ')}.`)
-    const values = Object.fromEntries(workflow.inputs.map((i) => [i.name, inputs[i.name] ?? i.default ?? '']))
-    const id = randomUUID()
+    makeReady()
     const first = from ? workflow.steps.findIndex((s) => s.id === from) : 0
     const last = to ? workflow.steps.findIndex((s) => s.id === to) + 1 : workflow.steps.length
-    totals.set(id, last - first)
-    if (isPartial) partial.add(id)
-    control.allow() // the owner pressed Run
-    const run = runner.start(workflow, values, id, { library, from, to })
-    if (!running) running = `DHQA is working on step 1 of ${totals.get(id)}`
-    refresh()
-    if (!isPartial) await save(run)
+    const run = begin(workflow, inputs, last - first, { library, from, to })
+    if (isPartial) partial.add(run.run_id)
+    else await save(run)
     return run
+  })
+
+  let suiteName = ''
+  let suiteTab: string | undefined
+  const suites = new SuiteRunner(async (workflow, inputs, library, position) => {
+    inSuite = `${suiteName}, ${position}: ${workflow.name}`
+    const run = begin(workflow, inputs, workflow.steps.length, { library, tab: suiteTab })
+    const done = new Promise<RunResult>((resolve) => finished.set(run.run_id, resolve))
+    await save(run)
+    return done.finally(() => finished.delete(run.run_id))
+  }, reports, (text) => secrets.redact(text))
+  suites.on('changed', (result: SuiteResult) => {
+    if (result.status !== 'running') { inSuite = running = ''; refresh() }
+    void backend.request('PUT', `/suite-results/${result.id}`, result)
+      .catch((e) => console.error(`Could not save the suite result: ${e.message}`)).finally(() => send('suites:changed', result))
+  })
+  answer('suites:start', async (suiteId: string) => {
+    const plan = await backend.request<SuitePlan>('GET', `/suites/${suiteId}/plan`)
+    if (plan.problems.length) throw new Error(`Fix this first: ${plan.problems.join('. ')}.`)
+    makeReady()
+    if (running) throw new Error('A workflow is already running.')
+    suiteName = plan.suite.name
+    suiteTab = tabs.activeId() ?? undefined
+    return suites.start(plan, randomUUID())
   })
   answer('runs:report', (runId: string) => {
     const file = join(reports, runId, 'report.html')
@@ -139,6 +182,7 @@ export function startWorkbench(tabs: Tabs, dataDir: string, send: (channel: stri
   ipcMain.on('activity:stop', () => control.stop())
 
   answer('pick', async () => {
+    if (running) throw new Error('Wait for the run to finish, or stop it.')
     if (picking) throw new Error('DHQA is already waiting for you to pick something.')
     control.allow()
     picking = true
@@ -147,6 +191,7 @@ export function startWorkbench(tabs: Tabs, dataDir: string, send: (channel: stri
   })
   ipcMain.on('pick:cancel', () => control.cancelPick())
   answer('record:start', async () => {
+    if (running) throw new Error('Wait for the run to finish, or stop it.')
     if (picking) control.cancelPick()
     control.allow()
     await control.startWatching()

@@ -12,7 +12,11 @@ export interface RunOptions {
   /** Runs only these steps, carrying on from whatever is on the page. */
   from?: string
   to?: string
+  /** Works in this tab, instead of the one the owner is looking at. */
+  tab?: string
 }
+
+export const SIGNED_OUT = 'the site is showing its login page, so you may have been signed out. Log in and run this again.'
 
 const FINISHED = new Set<RunStatus>(['passed', 'failed', 'could_not_run', 'stopped'])
 
@@ -53,7 +57,7 @@ export class WorkflowRunner extends EventEmitter {
     return structuredClone(run)
   }
 
-  private async run(wf: Workflow, inputs: Record<string, string>, run: RunResult, { library = {}, from, to }: RunOptions): Promise<void> {
+  private async run(wf: Workflow, inputs: Record<string, string>, run: RunResult, { library = {}, from, to, tab }: RunOptions): Promise<void> {
     const dir = join(this.reportsDir, run.run_id)
     const values: Values = { inputs, unique: newUnique(), outputs: run.outputs }
     const first = from ? wf.steps.findIndex((s) => s.id === from) : 0
@@ -64,7 +68,7 @@ export class WorkflowRunner extends EventEmitter {
     const logsIn = [wf, ...Object.values(library)].some((w) => w.steps.some((s) => s.value?.includes('{{secret.')))
     try {
       await mkdir(dir, { recursive: true })
-      this.control.workOn(null) // the tab the owner is looking at now, kept for the whole run
+      this.control.workOn(tab ?? null) // without one: the tab the owner is looking at now, kept for the whole run
       if (wf.start_url && !from) {
         try {
           await this.control.perform({ action: 'open_page', value: wf.start_url, context: values })
@@ -92,7 +96,7 @@ export class WorkflowRunner extends EventEmitter {
             const errors = [...page.matchAll(/^\s*- alert: (.+)$/gm)].map((m) => m[1].trim())
             if (seen.login && !logsIn) {
               status = 'could_not_run'
-              run.error = `Step ${step.id}: the site is showing its login page, so you may have been signed out. Log in and run this again.`
+              run.error = `Step ${step.id}: ${SIGNED_OUT}`
             } else if (errors.length) run.error += ` The page says: ${[...new Set(errors)].join(' ')}`
           }
           run.steps.push({ step_id: step.id, status: 'failed', message: run.error, screenshot })

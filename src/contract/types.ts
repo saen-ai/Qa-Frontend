@@ -20,3 +20,12 @@ export interface RunResult {
   steps: StepResult[]; outputs: Record<string, string>; error: string | null; report_path: string | null
 }
 export interface RunPlan { workflow: Workflow; library: Record<string, Workflow>; problems: string[] }
+export interface SuiteItem { key: string; workflow_id: string; inputs: Record<string, string> }
+export interface Suite { id: string; name: string; items: SuiteItem[] }
+export type SuiteItemStatus = S['SuiteItemResult']['status']
+export interface SuiteItemResult { key: string; workflow_name: string; status: SuiteItemStatus; run_id: string | null; error: string | null; seconds: number | null }
+export interface SuiteResult {
+  id: string; suite_id: string; status: RunStatus; items: SuiteItemResult[]
+  started_at: string | null; seconds: number | null; report_path: string | null
+}
+export interface SuitePlan { suite: Suite; items: { key: string; inputs: Record<string, string>; workflow: Workflow; library: Record<string, Workflow> }[]; problems: string[] }
