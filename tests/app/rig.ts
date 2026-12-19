@@ -1,5 +1,4 @@
 // A running app with the control gate and runner, pointed at the fixture pages.
-import { executablePath } from './electron'
 import { test as base, expect, _electron, type ElectronApplication } from '@playwright/test'
 import { startFixtures } from '../fixtures/server'
 import { removeDir, tempDir } from './launch'
@@ -17,7 +16,6 @@ export const test = base.extend<{ approvalMs: string; rig: Rig }>({
     const site = await startFixtures()
     const dir = tempDir()
     const app = await _electron.launch({
-      executablePath,
       args: ['--use-mock-keychain', 'out/main/control.js'],
       env: { ...process.env, DHQA_USER_DATA: dir, APPROVAL_MS: approvalMs } as Record<string, string>
     })
