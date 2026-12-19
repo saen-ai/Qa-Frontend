@@ -1,0 +1,17 @@
+<!doctype html>
+<title>Basic</title>
+<label>Last Name <input id="plain"></label>
+<button onclick="out.textContent = 'Saved: ' + plain.value">Save</button>
+<p id="out"></p>
+<x-field></x-field>
+<script>
+  customElements.define('x-field', class extends HTMLElement {
+    connectedCallback() {
+      const root = this.attachShadow({ mode: 'open' })
+      root.innerHTML = '<label>Company <input></label><button>Check</button><p></p>'
+      root.querySelector('button').onclick = () => {
+        root.querySelector('p').textContent = 'Company is ' + root.querySelector('input').value
+      }
+    }
+  })
+</script>
