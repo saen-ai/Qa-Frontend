@@ -1,7 +1,14 @@
+import { randomBytes } from 'node:crypto'
 import type { WebContents } from 'electron'
 import { chromium, type Browser, type ElementHandle, type Locator, type Page } from 'playwright-core'
 import type { Check, Target } from '../contract/types'
+import type { Found, PageEvent } from '../page/inspector'
+import inspector from '../page/inspector.gen.js?raw'
 import { startRelay, type Relay } from './relay'
+
+export interface Picked { target: Target | null; text: string; value: string | null }
+/** Runs one of the inspector's functions in the page. */
+const inPage = (call: string) => `(() => { ${inspector}\n return DhqaPage.${call} })()`
 
 export type ActionCode = 'stopped' | 'tab_closed' | 'refused' | 'not_found' | 'failed'
 export class ActionError extends Error {
@@ -19,6 +26,8 @@ const describe = (t: Target) => `${t.role} "${t.name}"`
 /** Finds and uses controls in one tab. Only Control may call it, after the safety checks. */
 export class PageDriver {
   /** Throws if the page now showing is not allowed. Control sets it before every action. */
+  mark: string | null = null
+  private stopEvent = `dhqa-${randomBytes(8).toString('hex')}`
   confirm: () => void = () => { throw new ActionError('refused', 'This action was not checked.') }
 
   private constructor(private wc: WebContents, private relay: Relay, private browser: Browser, private page: Page) {}
@@ -39,6 +48,7 @@ export class PageDriver {
   }
 
   async close(): Promise<void> {
+    if (!this.wc.isDestroyed()) await Promise.race([this.clearMark().catch(() => {}), new Promise((r) => setTimeout(r, 300))])
     await this.browser.close().catch(() => {})
     await this.relay.close()
   }
@@ -150,6 +160,63 @@ export class PageDriver {
     return (await field.filter({ visible: true }).count()) > 0
   }
 
+  async clearMark(): Promise<void> {
+    await this.page.evaluate(() => document.querySelectorAll('[data-dhqa-mark]').forEach((m) => m.remove()))
+  }
+
+  /** Frames the control DHQA is using. The number sits in a closed shadow root, so it never counts as page text. */
+  private async drawMark(el: ElementHandle, label: string): Promise<void> {
+    await this.clearMark()
+    await el.evaluate((node, text) => {
+      const r = (node as Element).getBoundingClientRect()
+      const host = document.createElement('div')
+      host.dataset.dhqaMark = ''
+      host.setAttribute('aria-hidden', 'true')
+      Object.assign(host.style, { position: 'fixed', zIndex: '2147483647', pointerEvents: 'none', left: `${r.left - 4}px`, top: `${r.top - 4}px`, width: `${r.width + 8}px`, height: `${r.height + 8}px`, border: '3px solid #e0a21b', borderRadius: '6px', boxSizing: 'border-box' })
+      const badge = document.createElement('div')
+      badge.textContent = text
+      Object.assign(badge.style, { position: 'absolute', right: '-14px', top: '-14px', minWidth: '26px', height: '26px', borderRadius: '13px', background: '#e0a21b', color: '#2d1f00', font: "700 13px/26px 'Avenir Next', sans-serif", textAlign: 'center' })
+      host.attachShadow({ mode: 'closed' }).append(badge)
+      document.documentElement.append(host)
+    }, label)
+  }
+
+  /** Waits for the owner to click something. Null means they cancelled. */
+  async pick(): Promise<Picked | null> {
+    let found: (Found & { box: { x: number; y: number } }) | null
+    try { found = await this.page.evaluate(inPage(`pick(${JSON.stringify(this.stopEvent)})`)) } catch {
+      throw new ActionError('failed', 'The page changed before you picked something. Try again.')
+    }
+    if (!found) return null
+    if (!found.role) return { target: null, text: found.text, value: null }
+    if (!found.name) throw new ActionError('failed', `That ${found.role} has no name, so DHQA could not find it again. Pick something with a label.`)
+    const target = { role: found.role, name: found.name, exact: true }
+    const all = this.matching(target)
+    const boxes = await Promise.all((await all.all()).map((l) => l.boundingBox()))
+    const index = boxes.findIndex((b) => b && Math.abs(b.x - found.box.x) < 2 && Math.abs(b.y - found.box.y) < 2)
+    if (index < 0) throw new ActionError('failed', `DHQA could not find ${describe(target)} again after you picked it. Try its label, or something close to it.`)
+    return { target: boxes.length > 1 ? { ...target, nth: index } : target, text: found.text, value: found.value }
+  }
+
+  async cancelPick(): Promise<void> { await this.signalStop() }
+
+  async record(report: (e: PageEvent) => void): Promise<void> {
+    const binding = `dhqa${randomBytes(8).toString('hex')}`
+    await this.page.exposeBinding(binding, (_source, e: PageEvent) => report(e))
+    const script = inPage(`record(${JSON.stringify(binding)}, ${JSON.stringify(this.stopEvent)})`)
+    await this.page.addInitScript({ content: script })
+    await this.page.evaluate(script)
+  }
+
+  async stopRecording(): Promise<void> {
+    await this.signalStop()
+    await new Promise((r) => setTimeout(r, 150)) // lets the last typed value arrive
+  }
+
+  private async signalStop(): Promise<void> {
+    await this.page.evaluate((name) => { window.dispatchEvent(new Event(name)) }, this.stopEvent).catch(() => {})
+  }
+
   async screenshot(): Promise<Buffer> { return this.page.screenshot({ timeout: 10_000 }) }
 
   private text(text: string): Locator { return this.page.getByText(text).filter({ visible: true }).first() }
@@ -165,6 +232,7 @@ export class PageDriver {
       const el = await (await this.find(t, left)).elementHandle({ timeout: left }).catch((e) => { if (e instanceof ActionError) throw e; return null })
       if (el) {
         this.confirm()
+        if (this.mark) await this.drawMark(el, this.mark).catch(() => {})
         try { return await use(el, left) } catch (e) {
           if (e instanceof ActionError) throw e
           if (!/not attached|context was destroyed|detached/i.test((e as Error).message)) throw new ActionError('failed', message)
@@ -174,10 +242,14 @@ export class PageDriver {
     }
   }
 
-  private async find(t: Target, ms: number): Promise<Locator> {
+  private matching(t: Target): Locator {
     // Required fields often have a star in their label.
     const name = t.exact === false ? t.name : new RegExp(`^\\s*\\*?\\s*${escape(t.name.trim())}\\s*\\*?\\s*$`)
-    const all = this.page.getByRole(t.role as Parameters<Page['getByRole']>[0], { name }).filter({ visible: true })
+    return this.page.getByRole(t.role as Parameters<Page['getByRole']>[0], { name }).filter({ visible: true })
+  }
+
+  private async find(t: Target, ms: number): Promise<Locator> {
+    const all = this.matching(t)
     const wanted = t.nth ?? 0
     await this.attempt(all.nth(wanted).waitFor({ timeout: ms }), `Could not find ${describe(t)} within ${seconds(ms)}.`, 'not_found')
     const count = await all.count()

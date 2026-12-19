@@ -1,20 +1,23 @@
 import { randomBytes } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import type { Check, Step, StepAction, Target } from '../contract/types'
-import { ActionError, PageDriver } from './driver'
-import type { Policy } from './policy'
+import { ActionError, PageDriver, type Picked } from './driver'
+import { relatedHosts, type Policy } from './policy'
+import { addEvent } from './recorder'
 import type { Secrets } from './secrets'
 import type { Tabs } from './tabs'
 
-export interface Values { inputs: Record<string, string>; unique: string }
+export interface Values { inputs: Record<string, string>; unique: string; outputs?: Record<string, string> }
 export interface AgentAction {
-  action: StepAction | 'read_page' | 'go_back' | 'scroll'
+  action: Exclude<StepAction, 'run_workflow'> | 'read_page' | 'go_back' | 'scroll'
   target?: Target | null
   value?: string | null
   check?: Check | null
   output?: string | null
   timeoutMs?: number
   context?: Values
+  /** A number to show beside the control while it is used. */
+  mark?: string
 }
 
 export const APPROVAL_MS = 4 * 60_000
@@ -25,13 +28,14 @@ const ONE_SECRET = /^\{\{secret\.([a-z][a-z0-9_]*)\}\}$/
 
 export const newUnique = () => `${Date.now().toString(36)}${randomBytes(2).toString('hex')}`
 
-function fill(text: string, { inputs, unique }: Values): string {
+export function fill(text: string, { inputs, unique, outputs = {} }: Values): string {
   return text.replace(/\{\{(.*?)\}\}/g, (_all, key: string) => {
     if (key === 'unique') return unique
     const [kind, name] = key.split('.')
     if (kind === 'secret') throw new ActionError('refused', 'A saved password can go only into a password field.')
-    if (kind !== 'input' || !Object.hasOwn(inputs, name)) throw new ActionError('failed', `There is no value for {{${key}}}.`)
-    return inputs[name]
+    const from = kind === 'input' ? inputs : kind === 'output' ? outputs : {}
+    if (!Object.hasOwn(from, name)) throw new ActionError('failed', `There is no value for {{${key}}}.`)
+    return from[name]
   })
 }
 
@@ -56,6 +60,7 @@ export class Control extends EventEmitter {
   private closing: Promise<void> = Promise.resolve()
   private idle?: NodeJS.Timeout
   private questions = new Map<string, (ok: boolean) => void>()
+  private watching: { driver: PageDriver; steps: Step[] } | null = null
   private recording: { values: Values; steps: Step[] } | null = null
 
   constructor(private tabs: Tabs, private policy: Policy, private secrets: Secrets, private options = { approvalMs: APPROVAL_MS }) {
@@ -95,6 +100,58 @@ export class Control extends EventEmitter {
       })
     } catch { return { login: false, page: '' } }
   }
+
+  /** Waits for the owner to click a control in the active tab, and names it. */
+  pick(): Promise<Picked | null> {
+    return this.inTurn(async () => {
+      this.workTab = null
+      try {
+        const driver = await this.driver()
+        driver.confirm = () => { this.guard({ action: 'read_page' }, driver) }
+        driver.confirm()
+        const picked = await driver.pick()
+        driver.confirm()
+        return picked && { ...picked, text: this.secrets.redact(picked.text), value: picked.value && this.secrets.redact(picked.value) }
+      } finally { if (!this.watching) this.workTab = null }
+    })
+  }
+  cancelPick(): void { void this.connection?.driver.cancelPick() }
+
+  /** Records what the owner does in the active tab. Emits 'recorded' with all the steps so far. */
+  startWatching(): Promise<void> {
+    return this.inTurn(async () => {
+      this.workTab = null
+      const driver = await this.driver()
+      this.guard({ action: 'read_page' }, driver)
+      this.watching = { driver, steps: [] }
+      await driver.record((event) => {
+        if (this.watching?.driver !== driver || this.policy.decide({ action: 'read_page', url: driver.url() }).kind === 'refuse') return
+        if ('value' in event) event.value = this.secrets.redact(event.value)
+        const host = new URL(driver.url()).host
+        const secret = this.secrets.list().find((s) => relatedHosts(s.host).includes(host))?.name ?? 'password'
+        this.watching.steps = addEvent(this.watching.steps, event, secret)
+        this.emit('recorded', this.watching.steps)
+      })
+    })
+  }
+
+  /** The owner went somewhere with the address bar while recording. */
+  noteOpened(tabId: string, url: string): void {
+    if (!this.watching || tabId !== this.workTab) return
+    this.watching.steps = [...this.watching.steps, { id: `r${this.watching.steps.length + 1}`, action: 'open_page', value: url }]
+    this.emit('recorded', this.watching.steps)
+  }
+
+  async stopWatching(): Promise<void> {
+    const watching = this.watching
+    if (!watching) return
+    await watching.driver.stopRecording()
+    this.watching = null
+    this.workTab = null
+    await this.disconnect()
+  }
+
+  clearMark(): Promise<void> { return this.inTurn(async () => { await this.connection?.driver.clearMark() }).catch(() => {}) }
 
   redact(text: string): string { return this.secrets.redact(text) }
   isStopped(): boolean { return this.stopped }
@@ -140,7 +197,7 @@ export class Control extends EventEmitter {
         throw new ActionError(error.code, this.secrets.redact(error.message))
       } finally {
         // Playwright answers pop-up dialogs while connected, so let go when DHQA is not working.
-        this.idle = setTimeout(() => void this.disconnect(), IDLE_MS)
+        this.idle = setTimeout(() => { if (!this.watching) void this.disconnect() }, IDLE_MS)
         this.idle.unref()
       }
     })
@@ -187,6 +244,7 @@ export class Control extends EventEmitter {
       this.guard(info, driver) // the page may have changed while waiting
     }
     driver.confirm = () => { this.guard({ action: a.action, targetName: target?.name }, driver) }
+    driver.mark = a.mark ?? null
     this.emit('action', { action: a.action, label: this.secrets.redact(label) })
 
     const ms = a.timeoutMs
@@ -272,6 +330,10 @@ export class Control extends EventEmitter {
   private disconnect(): Promise<void> {
     const old = this.connection
     this.connection = null
+    if (old && this.watching?.driver === old.driver) {
+      this.watching = null
+      this.emit('watching-ended')
+    }
     if (old) this.closing = this.closing.then(() => old.driver.close())
     return this.closing
   }

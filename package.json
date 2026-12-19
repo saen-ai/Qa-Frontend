@@ -6,13 +6,19 @@
   "main": "out/main/index.js",
   "scripts": {
     "build": "electron-vite build",
-    "start": "electron-vite preview",
+    "start": "npm run -s build && electron-vite preview --skipBuild",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
-    "test:app": "DHQA_HARNESS=1 electron-vite build && playwright test",
-    "shots": "playwright test -c tests/shots"
+    "test:app": "npm run -s build:test && playwright test",
+    "shots": "playwright test -c tests/shots",
+    "build:page": "node scripts/build-page.mjs",
+    "contract:sync": "node scripts/sync-contract.mjs",
+    "prebuild": "npm run -s build:page",
+    "build:test": "npm run -s build:page && DHQA_HARNESS=1 electron-vite build",
+    "pretest": "npm run -s build:page"
   },
   "dependencies": {
+    "dom-accessibility-api": "^0.7.1",
     "playwright-core": "^1.66.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -27,6 +33,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.8.2",
     "electron-vite": "^6.0.0",
+    "rolldown": "^1.5.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"

@@ -2,9 +2,17 @@ import { EventEmitter } from 'node:events'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { RunResult, RunStatus, Step, Workflow } from '../contract/types'
-import { newUnique, type Control } from './control'
+import { fill, newUnique, type Control, type Values } from './control'
 import { ActionError } from './driver'
-import { reportHtml } from './report'
+import { describeStep, reportHtml } from './report'
+
+export interface RunOptions {
+  /** The published workflows that steps may run. */
+  library?: Record<string, Workflow>
+  /** Runs only these steps, carrying on from whatever is on the page. */
+  from?: string
+  to?: string
+}
 
 const FINISHED = new Set<RunStatus>(['passed', 'failed', 'could_not_run', 'stopped'])
 
@@ -26,7 +34,7 @@ export class WorkflowRunner extends EventEmitter {
     control.on('answered', waiting(false))
   }
 
-  start(wf: Workflow, inputs: Record<string, string>, runId: string): RunResult {
+  start(wf: Workflow, inputs: Record<string, string>, runId: string, options: RunOptions = {}): RunResult {
     if (!/^[\w-]{1,64}$/.test(runId) || this.runs.has(runId)) throw new Error('That run ID cannot be used.')
     if (this.active) throw new Error('A workflow is already running.')
     if (this.control.isStopped()) throw new Error('Stopped by the owner.')
@@ -35,7 +43,7 @@ export class WorkflowRunner extends EventEmitter {
     }
     this.runs.set(runId, run)
     this.active = run
-    void this.run(wf, inputs, run)
+    void this.run(wf, inputs, run, options)
     return structuredClone(run)
   }
 
@@ -45,30 +53,33 @@ export class WorkflowRunner extends EventEmitter {
     return structuredClone(run)
   }
 
-  private async run(wf: Workflow, inputs: Record<string, string>, run: RunResult): Promise<void> {
+  private async run(wf: Workflow, inputs: Record<string, string>, run: RunResult, { library = {}, from, to }: RunOptions): Promise<void> {
     const dir = join(this.reportsDir, run.run_id)
-    const context = { inputs, unique: newUnique() }
+    const values: Values = { inputs, unique: newUnique(), outputs: run.outputs }
+    const first = from ? wf.steps.findIndex((s) => s.id === from) : 0
+    const end = to ? wf.steps.findIndex((s) => s.id === to) + 1 : wf.steps.length
     let status: RunStatus = 'passed'
     let page = ''
+    // A workflow that logs in is expected to meet the login page.
+    const logsIn = [wf, ...Object.values(library)].some((w) => w.steps.some((s) => s.value?.includes('{{secret.')))
     try {
       await mkdir(dir, { recursive: true })
       this.control.workOn(null) // the tab the owner is looking at now, kept for the whole run
-      if (wf.start_url) {
+      if (wf.start_url && !from) {
         try {
-          await this.control.perform({ action: 'open_page', value: wf.start_url, context })
+          await this.control.perform({ action: 'open_page', value: wf.start_url, context: values })
         } catch (e) {
           status = this.statusFor(e, 'open_page')
           run.error = `Start page: ${(e as Error).message}`
         }
       }
-      for (const step of wf.steps) {
-        if (status !== 'passed') {
-          run.steps.push({ step_id: step.id, status: 'skipped', message: '', screenshot: null })
+      for (const step of wf.steps.slice(Math.max(0, first), end)) {
+        if (status !== 'passed' || step.disabled) {
+          run.steps.push({ step_id: step.id, status: 'skipped', message: step.disabled ? 'Turned off' : '', screenshot: null })
           continue
         }
         try {
-          const result = await this.control.perform({ ...step, timeoutMs: step.timeout_ms, context })
-          if (step.action === 'save_output') run.outputs[step.output!] = result
+          const result = await this.step(step, values, library, String(wf.steps.indexOf(step) + 1))
           const screenshot = step.action === 'check' ? await this.picture(dir, step) : null
           run.steps.push({ step_id: step.id, status: 'passed', message: result, screenshot })
         } catch (e) {
@@ -79,7 +90,7 @@ export class WorkflowRunner extends EventEmitter {
             const seen = await this.control.explain()
             page = seen.page
             const errors = [...page.matchAll(/^\s*- alert: (.+)$/gm)].map((m) => m[1].trim())
-            if (seen.login) {
+            if (seen.login && !logsIn) {
               status = 'could_not_run'
               run.error = `Step ${step.id}: the site is showing its login page, so you may have been signed out. Log in and run this again.`
             } else if (errors.length) run.error += ` The page says: ${[...new Set(errors)].join(' ')}`
@@ -92,11 +103,34 @@ export class WorkflowRunner extends EventEmitter {
       status = 'could_not_run'
       run.error = `The run could not continue: ${this.control.redact((e as Error).message)}`
     }
-    await this.save(dir, wf, run, status, page)
+    await this.control.clearMark()
+    await this.save(dir, wf, run, status, page, library)
     this.control.workOn(null)
     run.status = status
     this.active = null
     this.changed(run)
+  }
+
+  private async step(step: Step, values: Values, library: Record<string, Workflow>, mark: string, depth = 0): Promise<string> {
+    if (step.action !== 'run_workflow') {
+      const { action, target, value, check, output, timeout_ms } = step
+      const result = await this.control.perform({ action, target, value, check, output, timeoutMs: timeout_ms, context: values, mark })
+      if (action === 'save_output') values.outputs![output!] = result
+      return result
+    }
+    const inner = library[step.workflow_id ?? '']
+    if (!inner || depth > 5) throw new ActionError('refused', 'The workflow this step runs is not published.')
+    const given = step.inputs ?? {}
+    const inputs = Object.fromEntries(inner.inputs.map((i) => [i.name, given[i.name] ? fill(given[i.name], values) : i.default ?? '']))
+    const own: Values = { inputs, unique: values.unique, outputs: {} }
+    const all: Step[] = inner.start_url ? [{ id: 'start', action: 'open_page', value: inner.start_url }, ...inner.steps] : inner.steps
+    for (const s of all.filter((x) => !x.disabled)) {
+      try { await this.step(s, own, library, mark, depth + 1) } catch (e) {
+        throw new ActionError(e instanceof ActionError ? e.code : 'failed', `In ${inner.name}, ${describeStep(s, library)}: ${(e as Error).message}`)
+      }
+    }
+    Object.assign(values.outputs!, own.outputs)
+    return `Ran ${inner.name}`
   }
 
   private statusFor(e: unknown, action: Step['action']): RunStatus {
@@ -113,11 +147,11 @@ export class WorkflowRunner extends EventEmitter {
     } catch { return null } // for example, a password field is on screen
   }
 
-  private async save(dir: string, wf: Workflow, run: RunResult, status: RunStatus, page: string): Promise<void> {
+  private async save(dir: string, wf: Workflow, run: RunResult, status: RunStatus, page: string, library: Record<string, Workflow>): Promise<void> {
     const finished = { ...run, status, report_path: join(dir, 'report.html') }
     try {
       await writeFile(join(dir, 'result.json'), this.control.redact(JSON.stringify(finished, null, 2)))
-      await writeFile(finished.report_path, this.control.redact(reportHtml(wf, finished, page)))
+      await writeFile(finished.report_path, this.control.redact(reportHtml(wf, finished, page, library)))
       run.report_path = finished.report_path
     } catch (e) {
       run.error = [run.error, `The report could not be saved: ${(e as Error).message}`].filter(Boolean).join(' ')

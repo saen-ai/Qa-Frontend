@@ -5,3 +5,4 @@ playwright-report/
 .superpowers/
 .DS_Store
 *.log
+src/page/inspector.gen.js

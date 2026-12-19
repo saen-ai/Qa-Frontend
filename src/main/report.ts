@@ -6,7 +6,7 @@ const STATUS: Record<RunResult['status'], string> = {
 const COLOUR: Record<string, string> = { passed: '#23744a', failed: '#b3322e' }
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
-export function describeStep({ action, target, value, check, output }: Step): string {
+export function describeStep({ action, target, value, check, output, workflow_id }: Step, library: Record<string, Workflow> = {}): string {
   const control = target ? `${target.role} "${target.name}"` : ''
   switch (action) {
     case 'open_page': return `Open ${value}`
@@ -16,6 +16,7 @@ export function describeStep({ action, target, value, check, output }: Step): st
     case 'press_key': return `Press ${value}`
     case 'wait_for': return `Wait for ${control || `"${value}"`}`
     case 'reload': return 'Reload the page'
+    case 'run_workflow': return `Run ${library[workflow_id ?? '']?.name ?? 'a workflow'}`
     case 'save_output': return `Save ${value === 'url' ? 'the page address' : control} as ${output}`
     case 'check': {
       const field = check?.target ? `${check.target.role} "${check.target.name}"` : 'the field'
@@ -26,11 +27,11 @@ export function describeStep({ action, target, value, check, output }: Step): st
 }
 
 /** A page that stands alone. Everything in it may have come from a website, so all of it is escaped. */
-export function reportHtml(wf: Workflow, r: RunResult, page = ''): string {
+export function reportHtml(wf: Workflow, r: RunResult, page = '', library: Record<string, Workflow> = {}): string {
   const steps = wf.steps.map((step) => {
     const done = r.steps.find((s) => s.step_id === step.id)
     const status = done?.status ?? 'skipped'
-    return `<li><strong style="color:${COLOUR[status] ?? '#526870'}">${status}</strong> ${esc(describeStep(step))}
+    return `<li><strong style="color:${COLOUR[status] ?? '#526870'}">${status}</strong> ${esc(describeStep(step, library))}
       ${done?.status === 'failed' ? `<p>${esc(done.message)}</p>` : ''}
       ${done?.screenshot ? `<img src="${esc(done.screenshot)}" alt="The page at this step">` : ''}</li>`
   })

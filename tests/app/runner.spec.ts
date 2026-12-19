@@ -16,8 +16,8 @@ const workflow = (rig: Rig, steps: object[], start = '/lightning.html') => ({
   id: 'w1', version: 2, status: 'draft', name: 'create_lead', description: 'Creates a Lead', start_url: rig.site + start,
   inputs: [{ name: 'last_name', description: '' }], outputs: [], steps: steps.map((s, i) => ({ id: `s${i + 1}`, ...s }))
 })
-const start = (rig: Rig, wf: object, id = 'r1') => rig.app.evaluate((_e, [w, i]) =>
-  (globalThis as any).dhqa.runner.start(w, { last_name: 'Khan' }, i), [wf, id] as const)
+const start = (rig: Rig, wf: object, id = 'r1', options = {}) => rig.app.evaluate((_e, [w, i, o]) =>
+  (globalThis as any).dhqa.runner.start(w, { last_name: 'Khan' }, i, o), [wf, id, options] as const)
 const get = (rig: Rig, id = 'r1') => rig.app.evaluate((_e, i) => (globalThis as any).dhqa.runner.get(i), id)
 async function finish(rig: Rig, id = 'r1') {
   await expect.poll(async () => (await get(rig, id)).status, { timeout: 15_000 }).not.toMatch(/running|waiting/)
@@ -107,4 +107,33 @@ test('a second run while one is active is refused, and so are odd run IDs', asyn
   await start(rig, workflow(rig, FOREVER))
   await expect(start(rig, workflow(rig, CREATE), 'r2')).rejects.toThrow(/already running/)
   await expect(start(rig, workflow(rig, CREATE), '../x')).rejects.toThrow(/run ID/)
+})
+
+const LOGIN = [type('Username', '{{input.user}}'), type('Password', '{{secret.pw}}'), click('Log In'), check('url_contains', 'lightning'), { action: 'save_output', output: 'home', value: 'url' }]
+const inner = (rig: Rig, steps: object[] = LOGIN) => ({ ...workflow(rig, steps, '/login.html'), id: 'in', name: 'log_in', inputs: [{ name: 'user', description: '', default: 'qa' }] })
+
+test('a workflow can run another one and use its outputs', async ({ rig }) => {
+  const wf = { ...workflow(rig, [{ action: 'run_workflow', workflow_id: 'in', inputs: { user: 'qa-{{input.last_name}}' } }, { action: 'open_page', value: '{{output.home}}' }, ...CREATE]), start_url: null }
+  await start(rig, wf, 'r1', { library: { in: inner(rig) } })
+  const r = await finish(rig)
+  expect(r.status).toBe('passed')
+  expect(r.steps).toHaveLength(10)
+  expect(r.outputs.home).toContain('lightning.html')
+})
+
+test('a failure inside a reused workflow says where', async ({ rig }) => {
+  const wf = workflow(rig, [{ action: 'run_workflow', workflow_id: 'in' }, check('text_visible', 'x')])
+  await start(rig, wf, 'r1', { library: { in: inner(rig, [type('Password', '{{secret.pw}}'), { ...click('Nope'), timeout_ms: 300 }]) } })
+  const r = await finish(rig)
+  expect(r.error).toMatch(/In log_in, Click button "Nope": Could not find/)
+  expect(statuses(r)).toEqual(['failed', 'skipped'])
+})
+
+test('steps that are turned off are skipped, and a range runs only its own steps', async ({ rig }) => {
+  await start(rig, workflow(rig, [{ ...click('Nope'), disabled: true }, click('New'), type('Last Name', 'A'), click('Save')]), 'r1', { to: 's3' })
+  const first = await finish(rig)
+  expect([first.status, statuses(first)]).toEqual(['passed', ['skipped', 'passed', 'passed']])
+  await start(rig, workflow(rig, [click('New'), type('Last Name', 'B'), click('Nope')]), 'r2', { from: 's2', to: 's2' })
+  const second = await finish(rig, 'r2') // the form is still open: a range does not go back to the start page
+  expect([second.status, second.steps.map((s: any) => s.step_id)]).toEqual(['passed', ['s2']])
 })

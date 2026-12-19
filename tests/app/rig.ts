@@ -21,9 +21,10 @@ export const test = base.extend<{ approvalMs: string; rig: Rig }>({
     })
     await expect.poll(() => app.evaluate(() => !!(globalThis as any).dhqa)).toBe(true)
     await app.evaluate((_e, url) => {
-      const { policy, secrets } = (globalThis as any).dhqa
+      const { policy, secrets, control } = (globalThis as any).dhqa
       policy.approve(url)
       secrets.set('pw', new URL(url).host, 'hunter22')
+      control.on('recorded', (steps: unknown) => { (globalThis as any).recorded = steps })
     }, site.url)
     const act = (a: Action) => app.evaluate((_e, action) => (globalThis as any).dhqa.control.perform(action), a) as Promise<string>
     await use({
