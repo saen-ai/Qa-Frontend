@@ -2,7 +2,6 @@ import { app, BaseWindow, ipcMain, Menu, session, WebContentsView, type MenuItem
 import { join } from 'node:path'
 import { PARTITION } from './config'
 import { restoreLogins, saveLogins } from './logins'
-import { startRelay } from './relay'
 import { Tabs } from './tabs'
 
 if (process.env.DHQA_USER_DATA) {
@@ -31,7 +30,6 @@ app.whenReady().then(async () => {
   web.setPermissionCheckHandler((_wc, permission) => allowed.has(permission))
   await restoreLogins(web, loginsFile())
 
-  const relay = await startRelay()
   const win = new BaseWindow({ width: 1360, height: 900, minWidth: 820, minHeight: 520, title: 'DHQA', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 14 } })
   const ui = new WebContentsView({ webPreferences: { preload: join(import.meta.dirname, '../preload/index.cjs'), sandbox: true, contextIsolation: true } })
   win.contentView.addChildView(ui)
@@ -40,7 +38,6 @@ app.whenReady().then(async () => {
   fill()
 
   const tabs = new Tabs(win)
-  tabs.on('opened', (_id, wc) => relay.attach(wc))
   tabs.on('changed', (list) => { if (!ui.webContents.isDestroyed()) ui.webContents.send('tabs:changed', list) })
 
   const focusAddress = () => { ui.webContents.focus(); ui.webContents.send('address:focus') }

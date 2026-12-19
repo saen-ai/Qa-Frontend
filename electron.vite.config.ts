@@ -3,7 +3,7 @@ import { defineConfig } from 'electron-vite'
 
 // The harness is a test-only entry point. Normal builds leave it out.
 const input: Record<string, string> = { index: 'src/main/index.ts' }
-if (process.env.DHQA_HARNESS) input.harness = 'tests/app/harness.ts'
+if (process.env.DHQA_HARNESS) Object.assign(input, { harness: 'tests/app/harness.ts', control: 'tests/app/control-harness.ts' })
 
 export default defineConfig({
   main: { build: { rollupOptions: { input } } },

@@ -9,7 +9,10 @@ const SALESFORCE = /(^|\.)(salesforce\.com|force\.com|salesforce-setup\.com|sale
 const TEST_ORG = /^[^.]+\.(sandbox|develop|scratch|trailblaze)\./
 const MY_DOMAIN = /^(.+?)\.(my\.salesforce\.com|lightning\.force\.com|my\.salesforce-setup\.com)$/
 const RISKY = /\b(delete|mass|purge|change owner)\b/i
-const READING = new Set(['read_page', 'check', 'screenshot', 'wait_for', 'scroll', 'list_tabs'])
+/** These change nothing on the site, so Setup pages allow them too. */
+const READING = new Set([
+  'read_page', 'check', 'screenshot', 'wait_for', 'scroll', 'list_tabs', 'open_page', 'reload', 'go_back', 'save_output'
+])
 
 const tidy = (host: string) => host.toLowerCase().replace(/\.$/, '')
 

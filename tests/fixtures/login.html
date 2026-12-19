@@ -1,0 +1,13 @@
+<!doctype html>
+<title>Login</title>
+<label>Username <input id="u"></label>
+<label>Password <input id="p" type="password"></label>
+<button onclick="go()">Log In</button>
+<p id="echo"></p>
+<script>
+  const q = new URLSearchParams(location.search)
+  function go() {
+    if (q.has('echo')) { echo.textContent = 'You typed ' + p.value; p.remove(); return }
+    location.href = q.has('mfa') ? 'code.html' : 'lightning.html'
+  }
+</script>

@@ -1,0 +1,176 @@
+import type { WebContents } from 'electron'
+import { chromium, type Browser, type Locator, type Page } from 'playwright-core'
+import type { Check, Target } from '../contract/types'
+import { startRelay, type Relay } from './relay'
+
+export type ActionCode = 'stopped' | 'tab_closed' | 'refused' | 'not_found' | 'failed'
+export class ActionError extends Error {
+  constructor(readonly code: ActionCode, message: string) { super(message) }
+}
+
+const DEFAULT_MS = 15_000
+const MAX_TEXT = 30_000
+const ERRORS = '[role=alert], [role=alertdialog], .slds-has-error, .slds-form-element__help, .slds-theme_error, .slds-notify_alert, [aria-live=assertive]'
+const CODE_FIELD = /verification code|security code|one-time|passcode|authenticat\w+ code/i
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const seconds = (ms: number) => `${Math.round(ms / 100) / 10} seconds`
+const describe = (t: Target) => `${t.role} "${t.name}"`
+
+/** Finds and uses controls in one tab. Only Control may call it, after the safety checks. */
+export class PageDriver {
+  private constructor(private wc: WebContents, private relay: Relay, private browser: Browser, private page: Page) {}
+
+  static async connect(wc: WebContents): Promise<PageDriver> {
+    const relay = await startRelay()
+    try {
+      relay.attach(wc)
+      const browser = await chromium.connectOverCDP(relay.endpoint)
+      return new PageDriver(wc, relay, browser, browser.contexts()[0].pages()[0])
+    } catch (e) {
+      await relay.close()
+      throw e
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.browser.close().catch(() => {})
+    await this.relay.close()
+  }
+
+  url(): string { return this.wc.isDestroyed() ? '' : this.wc.getURL() }
+
+  async open(url: string, ms = 30_000): Promise<void> {
+    try {
+      await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: ms })
+    } catch (e) {
+      const reason = String((e as Error).message).split('\n')[0]
+      if (!/interrupted by another navigation|ERR_ABORTED/.test(reason)) throw new ActionError('failed', `Could not open ${url}: ${/net::\w+/.exec(reason)?.[0] ?? 'it took too long'}`)
+      await this.page.waitForLoadState('domcontentloaded')
+    }
+  }
+
+  async reload(): Promise<void> { await this.page.reload({ waitUntil: 'domcontentloaded' }) }
+  async back(): Promise<void> { await this.page.goBack({ waitUntil: 'domcontentloaded' }) }
+  async press(key: string): Promise<void> { await this.page.keyboard.press(key) }
+  async scroll(down: boolean): Promise<void> { await this.page.mouse.wheel(0, down ? 600 : -600) }
+
+  async click(t: Target, ms = DEFAULT_MS): Promise<void> {
+    const el = await this.find(t, ms)
+    // Styled checkboxes put a decoration over the real one, which blocks a mouse click.
+    if (['checkbox', 'radio', 'switch'].includes(t.role)) await el.evaluate((node) => (node as HTMLElement).click())
+    else await this.attempt(el.click({ timeout: ms }), `${describe(t)} could not be clicked. Something may be covering it, or it may be turned off.`)
+  }
+
+  async type(t: Target, value: string, isSecret: boolean, ms = DEFAULT_MS): Promise<void> {
+    const el = await this.find(t, ms)
+    const password = await el.evaluate((node) => node instanceof HTMLInputElement && node.type === 'password')
+    if (isSecret && !password) throw new ActionError('refused', 'A saved password can go only into a password field.')
+    if (password && !isSecret) throw new ActionError('refused', 'Use {{secret.NAME}} for password fields.')
+    await this.attempt(el.fill(value, { timeout: ms }), `Could not type into ${describe(t)}. It may be read-only.`)
+  }
+
+  async select(t: Target, value: string, ms = DEFAULT_MS): Promise<void> {
+    const el = await this.find(t, ms)
+    const kind = await el.evaluate((node) => node instanceof HTMLSelectElement ? 'native' : node instanceof HTMLInputElement && !node.readOnly ? 'lookup' : 'list')
+    const missing = `"${value}" is not an option in ${describe(t)}.`
+    if (kind === 'native') return this.attempt(el.selectOption({ label: value }, { timeout: ms }).then(() => {}), missing)
+    if (kind === 'lookup') await this.attempt(el.fill(value, { timeout: ms }), `Could not type into ${describe(t)}.`)
+    else await this.attempt(el.click({ timeout: ms }), `${describe(t)} could not be opened.`)
+    const exact = this.page.getByRole('option', { name: value, exact: true }).filter({ visible: true })
+    const loose = this.page.getByRole('option', { name: value }).filter({ visible: true })
+    await this.attempt(exact.or(loose).first().waitFor({ timeout: ms }), missing)
+    const options = (await exact.count()) ? exact : loose
+    if ((await options.count()) > 1) throw new ActionError('failed', `Several options match "${value}" in ${describe(t)}. Use the full name.`)
+    await this.attempt(options.click({ timeout: ms }), missing)
+  }
+
+  async waitFor(what: { text?: string; target?: Target }, ms = DEFAULT_MS): Promise<void> {
+    if (what.target) await this.find(what.target, ms)
+    else await this.attempt(this.text(what.text!).waitFor({ timeout: ms }), `"${what.text}" did not appear within ${seconds(ms)}.`, 'not_found')
+  }
+
+  async check(c: Check, ms = DEFAULT_MS): Promise<void> {
+    switch (c.kind) {
+      case 'text_visible':
+        return this.waitFor({ text: c.expected }, ms)
+      case 'error_shown': {
+        const found = this.page.locator(ERRORS).filter({ hasText: c.expected }).filter({ visible: true }).first()
+        return this.attempt(found.waitFor({ timeout: ms }), `No error saying "${c.expected}" appeared within ${seconds(ms)}.`, 'not_found')
+      }
+      case 'url_contains':
+        return this.until(async () => this.url(), (url) => url.includes(c.expected), ms, (url) => `The address is ${url}, which does not contain "${c.expected}".`)
+      case 'field_equals':
+        await this.find(c.target!, ms)
+        return this.until(() => this.fieldValue(c.target!), (v) => v === c.expected, ms, (v) => `${describe(c.target!)} is "${v}", not "${c.expected}".`)
+    }
+  }
+
+  async fieldValue(t: Target): Promise<string> {
+    const el = await this.find(t, DEFAULT_MS)
+    return el.evaluate((node) => {
+      if (node instanceof HTMLInputElement) {
+        if (node.type === 'password') return '(password)'
+        return ['checkbox', 'radio'].includes(node.type) ? String(node.checked) : node.value
+      }
+      if (node instanceof HTMLSelectElement) return node.selectedOptions[0]?.label ?? ''
+      if (node instanceof HTMLTextAreaElement) return node.value
+      return (node.textContent ?? '').trim()
+    })
+  }
+
+  /** The page as a list of labelled controls and text, without any password values. */
+  async read(): Promise<string> {
+    let text = await this.page.locator('body').ariaSnapshot()
+    const typed = await this.page.locator('input[type=password]').evaluateAll((nodes) => nodes.map((n) => (n as HTMLInputElement).value))
+    for (const value of typed) if (value) text = text.replaceAll(value, '(password)')
+    return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n(The rest of this long page was left out.)` : text
+  }
+
+  async hasPasswordField(): Promise<boolean> {
+    return (await this.page.locator('input[type=password]').filter({ visible: true }).count()) > 0
+  }
+
+  async asksForCode(): Promise<boolean> {
+    if (/\/identity\/verification\//.test(this.url())) return true
+    const field = this.page.locator('input[autocomplete="one-time-code"]').or(this.page.getByRole('textbox', { name: CODE_FIELD }))
+    return (await field.filter({ visible: true }).count()) > 0
+  }
+
+  async screenshot(): Promise<Buffer> { return this.page.screenshot({ timeout: 10_000 }) }
+
+  private text(text: string): Locator { return this.page.getByText(text).filter({ visible: true }).first() }
+
+  private async find(t: Target, ms: number): Promise<Locator> {
+    // Required fields often have a star in their label.
+    const name = t.exact === false ? t.name : new RegExp(`^\\s*\\*?\\s*${escape(t.name.trim())}\\s*\\*?\\s*$`)
+    const all = this.page.getByRole(t.role as Parameters<Page['getByRole']>[0], { name }).filter({ visible: true })
+    const wanted = t.nth ?? 0
+    await this.attempt(all.nth(wanted).waitFor({ timeout: ms }), `Could not find ${describe(t)} within ${seconds(ms)}.`, 'not_found')
+    const count = await all.count()
+    if (count > 1 && t.nth == null) {
+      const places = await all.evaluateAll((nodes) => nodes.map((node) => {
+        for (let n: Node | null = node; n; n = n.parentNode ?? (n as ShadowRoot).host ?? null) {
+          if (n instanceof Element && n.matches('dialog, [role=dialog]')) return `in the dialog "${n.getAttribute('aria-label') ?? 'without a name'}"`
+        }
+        return 'on the page'
+      }))
+      throw new ActionError('failed', `${count} controls match "${t.name}" (${t.role}): ${places.map((p, i) => `${i + 1} ${p}`).join(', ')}. Choose which one to use.`)
+    }
+    return all.nth(wanted)
+  }
+
+  private async until<T>(get: () => Promise<T>, ok: (v: T) => boolean, ms: number, message: (v: T) => string): Promise<void> {
+    const end = Date.now() + ms
+    for (;;) {
+      const value = await get()
+      if (ok(value)) return
+      if (Date.now() > end) throw new ActionError('failed', message(value))
+      await new Promise((r) => setTimeout(r, 100))
+    }
+  }
+
+  /** Replaces Playwright's long technical errors with one plain sentence. */
+  private async attempt(work: Promise<void>, message: string, code: ActionCode = 'failed'): Promise<void> {
+    try { await work } catch { throw new ActionError(code, message) }
+  }
+}

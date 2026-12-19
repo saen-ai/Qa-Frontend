@@ -1,0 +1,85 @@
+<!doctype html>
+<title>Leads</title>
+<style>[hidden]{display:none!important} body{font:14px system-ui}</style>
+<div id="app"></div>
+<script>
+  // Imitates Lightning: shadow roots, IDs that change on each load, spinners, custom picklists and lookups.
+  const q = new URLSearchParams(location.search)
+  const uid = () => 'input-' + Math.random().toString(36).slice(2)
+  const store = () => JSON.parse(localStorage.leads || '{}')
+  const app = document.getElementById('app')
+
+  class Field extends HTMLElement {
+    connectedCallback() {
+      const { label, kind = 'text', required, value = '', readonly } = this.dataset
+      const id = uid(), root = this.attachShadow({ mode: 'open' })
+      const star = required ? '<abbr title="required">*</abbr>' : ''
+      const ro = readonly ? 'readonly' : ''
+      const bodies = {
+        text: `<label for="${id}">${star}${label}</label><input id="${id}" ${ro}>`,
+        date: `<label for="${id}">${label}</label><input id="${id}" placeholder="MM/DD/YYYY" ${ro}>`,
+        checkbox: `<input type="checkbox" id="${id}"><label for="${id}">${label}</label>`,
+        native: `<label for="${id}">${label}</label><select id="${id}"><option>None</option><option>Hot</option><option>Cold</option></select>`,
+        picklist: `<span id="${id}">${label}</span><button role="combobox" aria-labelledby="${id}" aria-haspopup="listbox">--None--</button>
+          <div role="listbox" hidden><div role="option">Open</div><div role="option">Working</div></div>`,
+        lookup: `<label for="${id}">${label}</label><input role="combobox" id="${id}" aria-expanded="false"><div role="listbox" hidden></div>`
+      }
+      root.innerHTML = `<style>[hidden]{display:none}</style>${bodies[kind]}<div class="slds-form-element__help" role="alert"></div>`
+      const box = root.querySelector('input,select,button'), list = root.querySelector('[role=listbox]')
+      if ('value' in box && kind !== 'checkbox' && kind !== 'picklist') box.value = value || box.value
+      if (kind === 'picklist') {
+        box.onclick = () => { list.hidden = false }
+        list.onclick = (e) => { box.textContent = e.target.textContent; list.hidden = true }
+      }
+      if (kind === 'lookup') {
+        box.oninput = () => setTimeout(() => {
+          list.innerHTML = ['Acme', 'Acme Labs', 'Globex'].filter((n) => n.toLowerCase().includes(box.value.toLowerCase()))
+            .map((n) => `<div role="option">${n}</div>`).join('')
+          list.hidden = false
+        }, 150)
+        list.onclick = (e) => { box.value = e.target.textContent; list.hidden = true }
+      }
+      this.read = () => kind === 'checkbox' ? box.checked : kind === 'picklist' ? box.textContent : box.value
+      this.fail = (text) => { root.querySelector('[role=alert]').textContent = text }
+    }
+  }
+  customElements.define('x-field', Field)
+
+  function list() {
+    app.innerHTML = `<h1>Leads</h1><button id="new">New</button>${q.has('dupe') ? '<button>Save</button>' : ''}`
+    document.getElementById('new').onclick = () => setTimeout(form, 200)
+  }
+  function form() {
+    const d = document.createElement('div')
+    d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'New Lead')
+    d.innerHTML = `<x-field data-label="Last Name" data-required="1"></x-field><x-field data-label="Company"></x-field>
+      <x-field data-label="Status" data-kind="picklist"></x-field><x-field data-label="Rating" data-kind="native"></x-field>
+      <x-field data-label="Account" data-kind="lookup"></x-field><x-field data-label="Close Date" data-kind="date"></x-field>
+      <x-field data-label="Do Not Call" data-kind="checkbox"></x-field><button>Save</button>`
+    app.append(d)
+    const [last, company, status, rating, account, date, dnc] = d.querySelectorAll('x-field')
+    d.querySelector(':scope > button').onclick = () => {
+      if (!last.read()) return last.fail('Complete this field.')
+      setTimeout(() => {
+        const id = 'L' + Date.now()
+        if (!q.has('lie')) localStorage.leads = JSON.stringify({ ...store(), [id]: { last: last.read(), company: company.read(), status: status.read(), rating: rating.read(), account: account.read(), date: date.read(), dnc: dnc.read() } })
+        location.href = `lightning.html?record=${id}&toast=1`
+      }, 300)
+    }
+  }
+  function record(id) {
+    app.innerHTML = '<p role="status">Loading…</p>'
+    setTimeout(() => {
+      const r = store()[id]
+      const toast = q.has('toast') ? '<div role="status">Lead was created.</div>' : ''
+      history.replaceState(0, '', `lightning.html?record=${id}`)
+      app.innerHTML = toast + (r
+        ? `<h1>${r.last}</h1><x-field data-label="Last Name" data-value="${r.last}" data-readonly="1"></x-field>
+           <p>Status: ${r.status}, ${r.rating}, ${r.account}, ${r.date}, ${r.dnc}</p><button id="del">Delete</button>`
+        : '<p>This record could not be found.</p>')
+      const del = document.getElementById('del')
+      if (del) del.onclick = () => { app.innerHTML = '<p>Record deleted</p>' }
+    }, 250)
+  }
+  q.get('record') ? record(q.get('record')) : list()
+</script>
