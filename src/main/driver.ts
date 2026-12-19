@@ -20,7 +20,7 @@ const MAX_TEXT = 30_000
 const ERRORS = '[role=alert], [role=alertdialog], .slds-has-error, .slds-form-element__help, .slds-theme_error, .slds-notify_alert, [aria-live=assertive]'
 const CODE_FIELD = /verification code|security code|one-time|passcode|authenticat\w+ code/i
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const seconds = (ms: number) => `${Math.round(ms / 100) / 10} seconds`
+const seconds = (ms: number) => { const s = Math.round(ms / 100) / 10; return s === 1 ? '1 second' : `${s} seconds` }
 const describe = (t: Target) => `${t.role} "${t.name}"`
 
 /** Finds and uses controls in one tab. Only Control may call it, after the safety checks. */

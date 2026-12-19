@@ -2,9 +2,9 @@ import { EventEmitter } from 'node:events'
 import { WebContentsView, type BaseWindow, type WebContents } from 'electron'
 import type { TabInfo } from '../shared'
 import { toUrl } from './address'
-import { CHROME_HEIGHT, PARTITION } from './config'
+import { ACTIVITY_HEIGHT, CHROME_HEIGHT, FRAME, PARTITION } from './config'
 
-interface Tab { id: string; view: WebContentsView; error: string | null }
+interface Tab { id: string; view: WebContentsView; error: string | null; address: string }
 
 const BLANK = 'about:blank'
 const isWeb = (url: string) => /^https?:\/\//i.test(url)
@@ -13,7 +13,7 @@ const isWeb = (url: string) => /^https?:\/\//i.test(url)
 export class Tabs extends EventEmitter {
   private tabs: Tab[] = []
   private active: string | null = null
-  private panelWidth = 0
+  private inset = { left: 0, busy: false }
   private nextId = 1
 
   constructor(private win: BaseWindow) {
@@ -31,7 +31,7 @@ export class Tabs extends EventEmitter {
       }
     })
     view.setBackgroundColor('#ffffff')
-    const tab: Tab = { id, view, error: null }
+    const tab: Tab = { id, view, error: null, address: url }
     this.tabs.push(tab)
     this.watch(tab)
     this.emit('opened', id, view.webContents)
@@ -60,6 +60,8 @@ export class Tabs extends EventEmitter {
   }
 
   navigate(id: string, input: string): void { this.load(this.get(id), toUrl(input)) }
+  /** The address this tab was last sent to, which may still be loading. */
+  lastAddress(id: string): string { return this.get(id).address }
   back(id: string): void { this.webContents(id).navigationHistory.goBack() }
   forward(id: string): void { this.webContents(id).navigationHistory.goForward() }
 
@@ -71,7 +73,8 @@ export class Tabs extends EventEmitter {
 
   activeId(): string | null { return this.active }
   webContents(id: string): WebContents { return this.get(id).view.webContents }
-  setPanelWidth(px: number): void { this.panelWidth = px; this.layout() }
+  /** Leaves room for the side panel, and for the frame and bar shown while DHQA is busy. */
+  setInset(inset: Partial<{ left: number; busy: boolean }>): void { this.inset = { ...this.inset, ...inset }; this.layout() }
 
   list(): TabInfo[] {
     return this.tabs.map(({ id, view: { webContents: wc }, error }) => {
@@ -95,6 +98,7 @@ export class Tabs extends EventEmitter {
 
   private load(tab: Tab, url: string): void {
     tab.error = null
+    tab.address = url
     tab.view.webContents.loadURL(url).catch(() => { /* did-fail-load reports it */ })
   }
 
@@ -123,7 +127,12 @@ export class Tabs extends EventEmitter {
   private layout(): void {
     if (this.win.isDestroyed()) return
     const { width, height } = this.win.getContentBounds()
-    const bounds = { x: 0, y: CHROME_HEIGHT, width: Math.max(0, width - this.panelWidth), height: Math.max(0, height - CHROME_HEIGHT) }
+    const { left, busy } = this.inset
+    const frame = busy ? FRAME : 0
+    const bounds = {
+      x: left + frame, y: CHROME_HEIGHT + frame,
+      width: Math.max(0, width - left - 2 * frame), height: Math.max(0, height - CHROME_HEIGHT - frame - (busy ? ACTIVITY_HEIGHT : 0))
+    }
     const ordered = [...this.tabs].sort((a, b) => Number(a.id === this.active) - Number(b.id === this.active))
     const front = ordered.at(-1)
     const showScreens = !front || front.error !== null || [BLANK, ''].includes(front.view.webContents.getURL())

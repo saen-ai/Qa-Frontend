@@ -1,8 +1,10 @@
 import { app, BaseWindow, ipcMain, Menu, session, WebContentsView, type MenuItemConstructorOptions } from 'electron'
 import { join } from 'node:path'
+import { toUrl } from './address'
 import { PARTITION } from './config'
 import { restoreLogins, saveLogins } from './logins'
 import { Tabs } from './tabs'
+import { startWorkbench } from './workbench'
 
 if (process.env.DHQA_USER_DATA) {
   // Set by the tests: use a throwaway folder, and fail loudly instead of showing a dialog.
@@ -14,7 +16,9 @@ app.setName('DHQA')
 const loginsFile = () => join(app.getPath('userData'), 'logins.bin')
 
 let saved = false
+let workbench: { quit(): void } | null = null
 app.on('before-quit', (event) => {
+  workbench?.quit()
   if (saved || !app.isReady()) return
   event.preventDefault()
   saveLogins(session.fromPartition(PARTITION), loginsFile())
@@ -38,15 +42,13 @@ app.whenReady().then(async () => {
   fill()
 
   const tabs = new Tabs(win)
-  tabs.on('changed', (list) => { if (!ui.webContents.isDestroyed()) ui.webContents.send('tabs:changed', list) })
+  const send = (channel: string, ...args: unknown[]) => { if (!ui.webContents.isDestroyed()) ui.webContents.send(channel, ...args) }
 
   const focusAddress = () => { ui.webContents.focus(); ui.webContents.send('address:focus') }
   const newTab = () => { tabs.open(); focusAddress() }
   const onActive = (action: (id: string) => void) => () => { const id = tabs.activeId(); if (id) action(id) }
 
-  ipcMain.handle('tabs:list', () => tabs.list())
-  ipcMain.on('tabs:open', newTab)
-  ipcMain.on('tabs:navigate', (_e, id: string, input: string) => tabs.navigate(id, input))
+  ipcMain.on('tabs:open', (_e, url?: string) => url ? tabs.open(toUrl(url)) : newTab())
   for (const action of ['close', 'select', 'back', 'forward', 'reload'] as const) {
     ipcMain.on(`tabs:${action}`, (_e, id: string) => tabs[action](id))
   }
@@ -64,6 +66,7 @@ app.whenReady().then(async () => {
     { role: 'appMenu' }, { label: 'Tab', submenu: tabMenu }, { role: 'editMenu' }, { role: 'windowMenu' }
   ]))
 
+  workbench = startWorkbench(tabs, app.getPath('userData'), send)
   await ui.webContents.loadFile(join(import.meta.dirname, '../renderer/index.html'))
   tabs.open(process.env.DHQA_START_URL || undefined)
 })

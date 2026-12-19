@@ -23,6 +23,15 @@ export function hostKind(host: string): HostKind {
   return name === 'test.salesforce.com' || TEST_ORG.test(name) ? 'salesforce-test' : 'salesforce-production'
 }
 
+const ORG_LABELS: Record<string, string> = { sandbox: 'Sandbox', develop: 'Developer Edition', scratch: 'Scratch org', trailblaze: 'Trailhead' }
+
+/** What to call this kind of site on screen. Empty for ordinary websites. */
+export function siteLabel(host: string): string {
+  const kind = hostKind(host)
+  if (kind === 'other') return ''
+  return kind === 'salesforce-production' ? 'Production' : ORG_LABELS[TEST_ORG.exec(tidy(host))?.[1] ?? 'sandbox']
+}
+
 /** One Salesforce org is spread over several hosts; approving one covers them all. */
 export function relatedHosts(host: string): string[] {
   const org = MY_DOMAIN.exec(tidy(host))?.[1]
@@ -60,6 +69,8 @@ export class Policy {
     for (const h of relatedHosts(host)) this.hosts.delete(h)
     this.save()
   }
+
+  isApproved(url: string): boolean { return this.decide({ action: 'read_page', url }).kind === 'allow' }
 
   approved(): string[] { return [...this.hosts].sort() }
 

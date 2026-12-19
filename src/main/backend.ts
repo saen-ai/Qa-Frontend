@@ -37,7 +37,7 @@ export class Backend extends EventEmitter {
     const PATH = [process.env.PATH, `${process.env.HOME}/.local/bin`, '/opt/homebrew/bin', '/usr/local/bin'].join(':')
     const child = spawn(program, args, {
       cwd: this.dir, stdio: ['ignore', 'ignore', 'pipe'],
-      env: { PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, LANG: 'en_US.UTF-8', DHQA_API_TOKEN: this.token, DHQA_PORT: String(port), DHQA_DATA_DIR: this.dataDir }
+      env: { PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, LANG: 'en_US.UTF-8', DHQA_API_TOKEN: this.token, DHQA_PORT: String(port), DHQA_DATA_DIR: this.dataDir, DHQA_BROWSER_PID: String(process.pid) }
     })
     this.child = child
     child.stderr!.on('data', (d) => { this.errors = (this.errors + d).slice(-2000) })

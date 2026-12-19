@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -28,9 +27,9 @@ test('starts the real backend, saves a workflow, and stops it again', async () =
   await expect(b.request('POST', '/workflows', { name: 'create_lead', description: '' })).rejects.toThrow('already a workflow')
   await expect(b.request('POST', '/workflows', { name: 'x', description: '' })).rejects.toThrow(/name/)
   expect(await b.request('DELETE', `/workflows/${w.id}`)).toBeUndefined()
-  const pid = (b as unknown as { child: { pid: number } }).child.pid
+  const { base } = b as unknown as { base: string }
   b.quit()
-  await expect.poll(() => { try { return execFileSync('pgrep', ['-g', String(pid)]).toString() } catch { return '' } }).toBe('')
+  await expect.poll(() => fetch(base).then(() => 'still running', () => 'gone')).toBe('gone')
 }, 30_000)
 
 test('another contract version is refused', async () => {
