@@ -95,31 +95,31 @@ test('two tabs are controlled separately', async ({ endpoint }) => {
   await browser.close()
 })
 
-test('the app opens no debugging port', async ({ userData }) => {
-  const electron = createRequire(import.meta.url)('electron') as unknown as string
-  const child = spawn(electron, ['--use-mock-keychain', '.'], { env: { ...process.env, DHQA_USER_DATA: userData }, stdio: 'ignore' })
-  try {
-    const pids = () => {
-      let kids = ''
-      try { kids = execFileSync('pgrep', ['-P', String(child.pid)], { encoding: 'utf8' }) } catch { /* none yet */ }
-      return [child.pid, ...kids.split('\n').filter(Boolean)].join(',')
+for (const entry of ['.', 'out/main/harness.js']) {
+  test(`no debugging port is open: ${entry === '.' ? 'the app' : 'while tabs are controlled'}`, async ({ userData }) => {
+    const site = await startFixtures()
+    const electron = createRequire(import.meta.url)('electron') as unknown as string
+    const child = spawn(electron, ['--use-mock-keychain', entry], {
+      env: { ...process.env, DHQA_USER_DATA: userData, DHQA_URLS: `${site.url}/basic.html`, DHQA_START_URL: `${site.url}/basic.html` }, stdio: 'ignore'
+    })
+    const lines = (command: string, args: string[]) => {
+      try { return execFileSync(command, args, { encoding: 'utf8' }).split('\n').filter(Boolean) } catch { return [] }
     }
-    const ports = () => {
-      try {
-        const out = execFileSync('lsof', ['-nP', '-a', '-iTCP', '-sTCP:LISTEN', '-Fn', '-p', pids()], { encoding: 'utf8' })
-        return out.split('\n').filter((l) => l.startsWith('n')).map((l) => l.slice(1))
-      } catch { return [] }
-    }
-    await expect.poll(ports, { timeout: 8_000 }).not.toHaveLength(0) // the relay itself, so this check is not empty
-    for (const address of ports()) {
-      expect(address).toMatch(/^127\.0\.0\.1:/)
-      for (const path of ['/json/version', '/json/list']) {
-        expect((await fetch(`http://${address}${path}`)).ok).toBe(false)
+    const children = () => lines('pgrep', ['-P', String(child.pid)])
+    try {
+      await expect.poll(() => children().length, { timeout: 8_000 }).toBeGreaterThanOrEqual(3) // its pages are running
+      const ports = () => lines('lsof', ['-nP', '-a', '-iTCP', '-sTCP:LISTEN', '-Fn', '-p', [child.pid, ...children()].join(',')])
+        .filter((l) => l.startsWith('n')).map((l) => l.slice(1))
+      if (entry !== '.') await expect.poll(ports, { timeout: 8_000 }).not.toHaveLength(0) // the relay, so the check below is not empty
+      for (const address of ports()) {
+        expect(address).toMatch(/^127\.0\.0\.1:/)
+        for (const path of ['/json/version', '/json/list']) expect((await fetch(`http://${address}${path}`)).ok).toBe(false)
       }
+    } finally {
+      const gone = new Promise((done) => child.once('exit', done))
+      child.kill()
+      await gone
+      await site.close()
     }
-  } finally {
-    const gone = new Promise((done) => child.once('exit', done))
-    child.kill()
-    await gone
-  }
-})
+  })
+}

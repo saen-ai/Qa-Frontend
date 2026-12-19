@@ -1,5 +1,5 @@
 import type { WebContents } from 'electron'
-import { chromium, type Browser, type Locator, type Page } from 'playwright-core'
+import { chromium, type Browser, type ElementHandle, type Locator, type Page } from 'playwright-core'
 import type { Check, Target } from '../contract/types'
 import { startRelay, type Relay } from './relay'
 
@@ -18,14 +18,20 @@ const describe = (t: Target) => `${t.role} "${t.name}"`
 
 /** Finds and uses controls in one tab. Only Control may call it, after the safety checks. */
 export class PageDriver {
+  /** Throws if the page now showing is not allowed. Control sets it before every action. */
+  confirm: () => void = () => { throw new ActionError('refused', 'This action was not checked.') }
+
   private constructor(private wc: WebContents, private relay: Relay, private browser: Browser, private page: Page) {}
 
   static async connect(wc: WebContents): Promise<PageDriver> {
+    // A new tab has no page for Playwright to find until something loads in it.
+    if (!wc.getURL()) await wc.loadURL('about:blank')
     const relay = await startRelay()
     try {
       relay.attach(wc)
       const browser = await chromium.connectOverCDP(relay.endpoint)
-      return new PageDriver(wc, relay, browser, browser.contexts()[0].pages()[0])
+      const [context] = browser.contexts()
+      return new PageDriver(wc, relay, browser, context.pages()[0] ?? (await context.waitForEvent('page', { timeout: 10_000 })))
     } catch (e) {
       await relay.close()
       throw e
@@ -44,7 +50,7 @@ export class PageDriver {
       await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: ms })
     } catch (e) {
       const reason = String((e as Error).message).split('\n')[0]
-      if (!/interrupted by another navigation|ERR_ABORTED/.test(reason)) throw new ActionError('failed', `Could not open ${url}: ${/net::\w+/.exec(reason)?.[0] ?? 'it took too long'}`)
+      if (!/interrupted by another navigation|ERR_ABORTED/.test(reason)) throw new ActionError('failed', `Could not open ${url}: ${/net::\w+/.exec(reason)?.[0] ?? (/Timeout/.test(reason) ? 'it took too long' : 'the tab did not respond')}`)
       await this.page.waitForLoadState('domcontentloaded')
     }
   }
@@ -55,32 +61,40 @@ export class PageDriver {
   async scroll(down: boolean): Promise<void> { await this.page.mouse.wheel(0, down ? 600 : -600) }
 
   async click(t: Target, ms = DEFAULT_MS): Promise<void> {
-    const el = await this.find(t, ms)
-    // Styled checkboxes put a decoration over the real one, which blocks a mouse click.
-    if (['checkbox', 'radio', 'switch'].includes(t.role)) await el.evaluate((node) => (node as HTMLElement).click())
-    else await this.attempt(el.click({ timeout: ms }), `${describe(t)} could not be clicked. Something may be covering it, or it may be turned off.`)
+    await this.using(t, ms, async (el, left) => {
+      // Styled checkboxes put a decoration over the real one, which blocks a mouse click.
+      if (['checkbox', 'radio', 'switch'].includes(t.role)) await el.evaluate((node) => (node as HTMLElement).click())
+      else await el.click({ timeout: left })
+    }, `${describe(t)} could not be clicked. Something may be covering it, or it may be turned off.`)
   }
 
-  async type(t: Target, value: string, isSecret: boolean, ms = DEFAULT_MS): Promise<void> {
-    const el = await this.find(t, ms)
-    const password = await el.evaluate((node) => node instanceof HTMLInputElement && node.type === 'password')
-    if (isSecret && !password) throw new ActionError('refused', 'A saved password can go only into a password field.')
-    if (password && !isSecret) throw new ActionError('refused', 'Use {{secret.NAME}} for password fields.')
-    await this.attempt(el.fill(value, { timeout: ms }), `Could not type into ${describe(t)}. It may be read-only.`)
+  /** The value is asked for at the last moment, so a secret is only revealed for the site it is typed into. */
+  async type(t: Target, value: () => string, isSecret: boolean, ms = DEFAULT_MS): Promise<void> {
+    await this.using(t, ms, async (el, left) => {
+      const password = await el.evaluate((node) => node instanceof HTMLInputElement && node.type === 'password')
+      if (isSecret && !password) throw new ActionError('refused', 'A saved password can go only into a password field.')
+      if (password && !isSecret) throw new ActionError('refused', 'Use {{secret.NAME}} for password fields.')
+      await el.fill(value(), { timeout: left })
+    }, `Could not type into ${describe(t)}. It may be read-only.`)
   }
 
   async select(t: Target, value: string, ms = DEFAULT_MS): Promise<void> {
-    const el = await this.find(t, ms)
-    const kind = await el.evaluate((node) => node instanceof HTMLSelectElement ? 'native' : node instanceof HTMLInputElement && !node.readOnly ? 'lookup' : 'list')
     const missing = `"${value}" is not an option in ${describe(t)}.`
-    if (kind === 'native') return this.attempt(el.selectOption({ label: value }, { timeout: ms }).then(() => {}), missing)
-    if (kind === 'lookup') await this.attempt(el.fill(value, { timeout: ms }), `Could not type into ${describe(t)}.`)
-    else await this.attempt(el.click({ timeout: ms }), `${describe(t)} could not be opened.`)
+    let native = false
+    await this.using(t, ms, async (el, left) => {
+      const kind = await el.evaluate((node) => node instanceof HTMLSelectElement ? 'native' : node instanceof HTMLInputElement && !node.readOnly ? 'lookup' : 'list')
+      native = kind === 'native'
+      if (kind === 'native') await el.selectOption({ label: value }, { timeout: left })
+      else if (kind === 'lookup') await el.fill(value, { timeout: left })
+      else await el.click({ timeout: left })
+    }, `Could not choose "${value}" in ${describe(t)}.`)
+    if (native) return
     const exact = this.page.getByRole('option', { name: value, exact: true }).filter({ visible: true })
     const loose = this.page.getByRole('option', { name: value }).filter({ visible: true })
     await this.attempt(exact.or(loose).first().waitFor({ timeout: ms }), missing)
     const options = (await exact.count()) ? exact : loose
     if ((await options.count()) > 1) throw new ActionError('failed', `Several options match "${value}" in ${describe(t)}. Use the full name.`)
+    this.confirm()
     await this.attempt(options.click({ timeout: ms }), missing)
   }
 
@@ -139,6 +153,26 @@ export class PageDriver {
   async screenshot(): Promise<Buffer> { return this.page.screenshot({ timeout: 10_000 }) }
 
   private text(text: string): Locator { return this.page.getByText(text).filter({ visible: true }).first() }
+
+  /**
+   * Finds a control, holds on to that exact element, checks the page is still allowed, then uses it.
+   * If the page replaces the element (Lightning often does), it starts again, checks included.
+   */
+  private async using(t: Target, ms: number, use: (el: ElementHandle, left: number) => Promise<void>, message: string): Promise<void> {
+    const end = Date.now() + ms
+    for (;;) {
+      const left = Math.max(100, end - Date.now())
+      const el = await (await this.find(t, left)).elementHandle({ timeout: left }).catch((e) => { if (e instanceof ActionError) throw e; return null })
+      if (el) {
+        this.confirm()
+        try { return await use(el, left) } catch (e) {
+          if (e instanceof ActionError) throw e
+          if (!/not attached|context was destroyed|detached/i.test((e as Error).message)) throw new ActionError('failed', message)
+        }
+      }
+      if (Date.now() >= end) throw new ActionError('failed', message)
+    }
+  }
 
   private async find(t: Target, ms: number): Promise<Locator> {
     // Required fields often have a star in their label.

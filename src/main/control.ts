@@ -53,6 +53,7 @@ export class Control extends EventEmitter {
   private stopped = false
   private workTab: string | null = null
   private connection: { tabId: string; driver: PageDriver } | null = null
+  private closing: Promise<void> = Promise.resolve()
   private idle?: NodeJS.Timeout
   private questions = new Map<string, (ok: boolean) => void>()
   private recording: { values: Values; steps: Step[] } | null = null
@@ -75,9 +76,28 @@ export class Control extends EventEmitter {
       const driver = await this.driver()
       this.guard({ action: 'screenshot' }, driver)
       if (await driver.hasPasswordField()) throw new ActionError('refused', 'No picture is taken while a password field is on screen.')
-      return driver.screenshot()
+      const picture = await driver.screenshot()
+      this.guard({ action: 'screenshot' }, driver)
+      return picture
     })
   }
+
+  /** For explaining a failure: is this a login page, and what is on it? Empty if the page may not be read. */
+  async explain(): Promise<{ login: boolean; page: string }> {
+    try {
+      return await this.inTurn(async () => {
+        const driver = await this.driver()
+        driver.confirm = () => { this.guard({ action: 'read_page' }, driver) }
+        driver.confirm()
+        const found = { login: await driver.hasPasswordField(), page: this.secrets.redact(await driver.read()) }
+        driver.confirm()
+        return found
+      })
+    } catch { return { login: false, page: '' } }
+  }
+
+  redact(text: string): string { return this.secrets.redact(text) }
+  isStopped(): boolean { return this.stopped }
 
   /** Works in this tab from now on; null means whichever tab is active at the next action. */
   workOn(tabId: string | null): void { this.workTab = tabId }
@@ -166,6 +186,7 @@ export class Control extends EventEmitter {
       await this.askOwner(decision.reason)
       this.guard(info, driver) // the page may have changed while waiting
     }
+    driver.confirm = () => { this.guard({ action: a.action, targetName: target?.name }, driver) }
     this.emit('action', { action: a.action, label: this.secrets.redact(label) })
 
     const ms = a.timeoutMs
@@ -176,7 +197,7 @@ export class Control extends EventEmitter {
       case 'go_back': await driver.back(); return 'Went back'
       case 'click': await driver.click(need(), ms); return `Clicked "${label}"`
       case 'type': {
-        const text = secret ? this.secrets.reveal(secret, new URL(driver.url()).host) : value
+        const text = () => secret ? this.secrets.reveal(secret, new URL(driver.url()).host) : value
         await driver.type(need(), text, !!secret, ms)
         return `Typed into "${label}"`
       }
@@ -188,8 +209,16 @@ export class Control extends EventEmitter {
         if (!check) throw new ActionError('failed', 'Say what to check.')
         await driver.check(check, ms)
         return 'Check passed'
-      case 'save_output': return value === 'url' ? driver.url() : driver.fieldValue(need())
-      case 'read_page': return `Untrusted page content from ${new URL(driver.url()).host}:\n${await driver.read()}`
+      case 'save_output': {
+        const saved = value === 'url' ? driver.url() : await driver.fieldValue(need())
+        driver.confirm()
+        return saved
+      }
+      case 'read_page': {
+        const text = await driver.read()
+        driver.confirm() // the page may have moved on while it was being read
+        return `Untrusted page content from ${new URL(driver.url()).host}:\n${text}`
+      }
     }
   }
 
@@ -234,15 +263,16 @@ export class Control extends EventEmitter {
     if (!tabId) throw new ActionError('failed', 'No tab is open.')
     this.workTab = tabId
     if (this.connection?.tabId !== tabId) {
-      await this.disconnect()
+      await this.disconnect() // also waits for a disconnect that Stop began
       this.connection = { tabId, driver: await PageDriver.connect(this.tabs.webContents(tabId)) }
     }
     return this.connection!.driver
   }
 
-  private async disconnect(): Promise<void> {
+  private disconnect(): Promise<void> {
     const old = this.connection
     this.connection = null
-    await old?.driver.close()
+    if (old) this.closing = this.closing.then(() => old.driver.close())
+    return this.closing
   }
 }

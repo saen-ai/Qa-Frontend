@@ -1,45 +1,7 @@
-import { test as base, expect, _electron, type ElectronApplication } from '@playwright/test'
+import { expect } from '@playwright/test'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { startFixtures } from '../fixtures/server'
-import { removeDir, tempDir } from './launch'
-
-type Action = Record<string, unknown> & { action: string }
-interface Rig {
-  app: ElectronApplication; site: string; dir: string
-  act(a: Action): Promise<string>
-  open(path: string): Promise<string>
-  events(): Promise<[string, any][]>
-}
-const test = base.extend<{ approvalMs: string; rig: Rig }>({
-  approvalMs: ['5000', { option: true }],
-  rig: async ({ approvalMs }, use) => {
-    const site = await startFixtures()
-    const dir = tempDir()
-    const app = await _electron.launch({
-      args: ['--use-mock-keychain', 'out/main/control.js'],
-      env: { ...process.env, DHQA_USER_DATA: dir, APPROVAL_MS: approvalMs } as Record<string, string>
-    })
-    await expect.poll(() => app.evaluate(() => !!(globalThis as any).dhqa)).toBe(true)
-    await app.evaluate((_e, url) => {
-      const { policy, secrets } = (globalThis as any).dhqa
-      policy.approve(url)
-      secrets.set('pw', new URL(url).host, 'hunter22')
-    }, site.url)
-    const act = (a: Action) => app.evaluate((_e, action) => (globalThis as any).dhqa.control.perform(action), a) as Promise<string>
-    await use({
-      app, site: site.url, dir, act,
-      open: (path) => act({ action: 'open_page', value: site.url + path }),
-      events: () => app.evaluate(() => (globalThis as any).dhqa.events)
-    })
-    await app.close()
-    await site.close()
-    removeDir(dir)
-  }
-})
-const button = (name: string, extra = {}) => ({ role: 'button', name, ...extra })
-const box = (name: string) => ({ role: 'textbox', name })
-const see = (expected: string, timeoutMs = 5000) => ({ action: 'check', check: { kind: 'text_visible', expected }, timeoutMs })
+import { box, button, see, test, type Rig } from './rig'
 
 test('fills every kind of field and the record keeps them', async ({ rig }) => {
   await rig.open('/lightning.html')
@@ -86,13 +48,39 @@ test('an unapproved page cannot even be read', async ({ rig }) => {
   await expect(rig.open('/basic.html')).rejects.toThrow(/not approved/)
 })
 
+/** Sends the working tab to the same server under a name that is not approved. */
+async function redirect(rig: Rig, path: string) {
+  await rig.app.evaluate((_e, url) => {
+    const { tabs } = (globalThis as any).dhqa
+    return tabs.webContents(tabs.activeId()).executeJavaScript(`location.href = ${JSON.stringify(url)}; 0`)
+  }, rig.site.replace('127.0.0.1', 'localhost') + path)
+  await expect.poll(() => rig.app.evaluate(() => (globalThis as any).dhqa.tabs.list()[0].url)).toContain('localhost')
+}
+
 test('a redirect between two actions refuses the second', async ({ rig }) => {
   await rig.open('/basic.html')
-  await rig.app.evaluate(async (_e, url) => {
-    const { tabs } = (globalThis as any).dhqa
-    await tabs.webContents(tabs.activeId()).loadURL(url.replace('127.0.0.1', 'localhost'))
-  }, rig.site + '/basic.html')
+  await redirect(rig, '/basic.html')
   await expect(rig.act({ action: 'click', target: button('Save') })).rejects.toThrow(/localhost.*not approved/)
+})
+
+test('a redirect while waiting for a control refuses to use it', async ({ rig }) => {
+  await rig.open('/basic.html')
+  const click = rig.act({ action: 'click', target: button('New') }).catch((e) => e.message)
+  await new Promise((r) => setTimeout(r, 300))
+  await redirect(rig, '/lightning.html')
+  expect(await click).toMatch(/localhost.*not approved/)
+})
+
+test('a redirect while waiting for a password field types nothing', async ({ rig }) => {
+  await rig.open('/basic.html')
+  const type = rig.act({ action: 'type', target: box('Password'), value: '{{secret.pw}}' }).catch((e) => e.message)
+  await new Promise((r) => setTimeout(r, 300))
+  await redirect(rig, '/login.html')
+  expect(await type).toMatch(/localhost.*not approved/)
+  expect(await rig.app.evaluate(() => {
+    const { tabs } = (globalThis as any).dhqa
+    return tabs.webContents(tabs.activeId()).executeJavaScript('p.value')
+  })).toBe('')
 })
 
 test('a secret goes into a password field only', async ({ rig }) => {

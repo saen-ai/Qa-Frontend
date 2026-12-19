@@ -3,6 +3,7 @@ import { app, BaseWindow, safeStorage } from 'electron'
 import { join } from 'node:path'
 import { Control } from '../../src/main/control'
 import { Policy } from '../../src/main/policy'
+import { WorkflowRunner } from '../../src/main/runner'
 import { Secrets } from '../../src/main/secrets'
 import { Tabs } from '../../src/main/tabs'
 
@@ -16,8 +17,9 @@ app.whenReady().then(() => {
   const policy = new Policy(join(dir, 'sites.json'))
   const secrets = new Secrets(join(dir, 'secrets.json'), safeStorage)
   const control = new Control(tabs, policy, secrets, { approvalMs: Number(process.env.APPROVAL_MS ?? 5000) })
+  const runner = new WorkflowRunner(control, join(dir, 'reports'))
   const events: [string, unknown][] = []
   for (const name of ['ask', 'waiting', 'resumed'] as const) control.on(name, (data) => events.push([name, data]))
   tabs.open()
-  Object.assign(globalThis, { dhqa: { tabs, policy, secrets, control, events } })
+  Object.assign(globalThis, { dhqa: { tabs, policy, secrets, control, runner, events } })
 })

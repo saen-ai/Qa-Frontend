@@ -6,3 +6,16 @@ export interface Step {
   id: string; action: StepAction; target?: Target | null; value?: string | null
   check?: Check | null; output?: string | null; timeout_ms?: number
 }
+export interface Workflow {
+  id: string; version: number; status: 'draft' | 'tested' | 'published'
+  name: string; description: string; start_url?: string | null
+  inputs: { name: string; description: string; default?: string | null; required?: boolean }[]
+  steps: Step[]
+  outputs: { name: string; description: string }[]
+}
+export type RunStatus = 'running' | 'waiting_for_human' | 'passed' | 'failed' | 'could_not_run' | 'stopped'
+export interface StepResult { step_id: string; status: 'passed' | 'failed' | 'skipped'; message: string; screenshot: string | null }
+export interface RunResult {
+  run_id: string; workflow_id: string; version: number; status: RunStatus
+  steps: StepResult[]; outputs: Record<string, string>; error: string | null; report_path: string | null
+}
