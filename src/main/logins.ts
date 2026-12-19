@@ -1,7 +1,7 @@
 // Chromium drops session cookies when the app closes, and Salesforce's login is one.
 // Keep them in a file encrypted with a key from the macOS Keychain.
 import { safeStorage, type Cookie, type Session } from 'electron'
-import { readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 
 export async function saveLogins(session: Session, file: string): Promise<void> {
   if (!safeStorage.isEncryptionAvailable()) return
@@ -16,7 +16,6 @@ export async function restoreLogins(session: Session, file: string): Promise<voi
   } catch {
     return // first launch, or the Keychain key changed: the owner logs in again
   }
-  await rm(file, { force: true })
   await Promise.allSettled(cookies.map(({ name, value, domain = '', hostOnly, path = '/', secure, httpOnly, sameSite }) =>
     session.cookies.set({
       url: `${secure ? 'https' : 'http'}://${domain.replace(/^\./, '')}${path}`,

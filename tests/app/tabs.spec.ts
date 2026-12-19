@@ -76,3 +76,17 @@ test('closing the window quits without an error', async ({ site, userData }) => 
   await app.evaluate(({ BaseWindow }) => { setTimeout(() => BaseWindow.getAllWindows()[0].close(), 0) })
   expect(await exit).toBe(0)
 })
+
+test('a crash after that does not lose the login', async ({ site, userData }) => {
+  const first = await launch(userData, `${site}/login`)
+  await expect(first.ui.getByRole('tab')).toHaveText(['Signed in'])
+  await first.app.close()
+  const second = await launch(userData, `${site}/whoami`)
+  await expect(second.ui.getByRole('tab')).toHaveText(['Signed in'])
+  const gone = new Promise((done) => second.app.process().once('exit', done))
+  second.app.process().kill('SIGKILL')
+  await gone
+  const third = await launch(userData, `${site}/whoami`)
+  await expect(third.ui.getByRole('tab')).toHaveText(['Signed in'])
+  await third.app.close()
+})
