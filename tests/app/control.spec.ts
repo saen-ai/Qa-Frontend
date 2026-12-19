@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { readable } from './launch'
 import { box, button, see, test, type Rig } from './rig'
 
 test('fills every kind of field and the record keeps them', async ({ rig }) => {
@@ -93,8 +92,7 @@ test('a secret goes into a password field only', async ({ rig }) => {
   await expect(rig.app.evaluate(() => (globalThis as any).dhqa.control.screenshot())).rejects.toThrow(/password field/)
   await rig.act({ action: 'click', target: button('Log In') })
   expect(await rig.act({ action: 'read_page' })).toContain('You typed [secret:pw]')
-  const files = readdirSync(rig.dir, { recursive: true, encoding: 'utf8' }).map((f) => join(rig.dir, f)).filter((f) => statSync(f).isFile())
-  for (const f of files) expect(readFileSync(f).includes('hunter22'), f).toBe(false)
+  for (const [file, data] of readable(rig.dir)) expect(data.includes('hunter22'), file).toBe(false)
 })
 
 test('a password the owner typed is not read either', async ({ rig }) => {

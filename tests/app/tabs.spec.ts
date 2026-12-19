@@ -1,8 +1,6 @@
 import { test as base, expect } from '@playwright/test'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
 import { startFixtures } from '../fixtures/server'
-import { launch, removeDir, tempDir, webPage } from './launch'
+import { launch, readable, removeDir, tempDir, webPage } from './launch'
 
 const test = base.extend<{ site: string; userData: string }>({
   site: async ({}, use) => { const s = await startFixtures(); await use(s.url); await s.close() },
@@ -54,7 +52,7 @@ test('web pages get no access to the app', async ({ site, userData }) => {
 
 test('a page that cannot load says so', async ({ userData }) => {
   const { app, ui } = await launch(userData, 'http://127.0.0.1:1/')
-  await expect(ui.getByRole('alert')).toContainText('could not be opened')
+  await expect(ui.getByRole('main').getByRole('alert')).toContainText('could not be opened')
   await app.close()
 })
 
@@ -62,8 +60,7 @@ test('a login that only lasts for the session survives a restart', async ({ site
   const first = await launch(userData, `${site}/login`)
   await expect(first.ui.getByRole('tab')).toHaveText(['Signed in'])
   await first.app.close()
-  const files = readdirSync(userData, { recursive: true, encoding: 'utf8' }).map((f) => join(userData, f)).filter((f) => statSync(f).isFile())
-  for (const f of files) expect(readFileSync(f).includes('secret-session'), f).toBe(false)
+  for (const [file, data] of readable(userData)) expect(data.includes('secret-session'), file).toBe(false)
   const second = await launch(userData, `${site}/whoami`)
   await expect(second.ui.getByRole('tab')).toHaveText(['Signed in'])
   await second.app.close()

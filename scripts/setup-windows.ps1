@@ -4,7 +4,9 @@ param([string]$Folder = "$env:USERPROFILE\DHQA", [switch]$NoShortcut)
 $ErrorActionPreference = 'Stop'
 
 function Update-Path {
-  $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User') + ";$env:USERPROFILE\.local\bin;$env:Path"
+  # Each folder once: a very long Path stops Windows from finding anything at all.
+  $all = $env:Path, [Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), "$env:USERPROFILE\.local\bin"
+  $env:Path = (($all -join ';').Split(';') | Where-Object { $_ } | Select-Object -Unique) -join ';'
 }
 function Install-Tool([string]$Command, [string]$Package) {
   if (Get-Command $Command -ErrorAction SilentlyContinue) { Write-Host "$Command is already installed."; return }

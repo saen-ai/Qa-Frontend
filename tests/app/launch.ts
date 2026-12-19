@@ -1,10 +1,24 @@
 import { _electron, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 export const tempDir = () => mkdtempSync(join(tmpdir(), 'dhqa-'))
-export const removeDir = (dir: string) => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+export function removeDir(dir: string): void {
+  try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch (e) {
+    if (process.platform !== 'win32') throw e // Windows keeps files locked for a while after a crash; it is only a temp folder
+  }
+}
+
+/** Every file under a folder that can be read. Windows locks a few while the app is open. */
+export function* readable(dir: string): Generator<[string, Buffer]> {
+  for (const name of readdirSync(dir, { recursive: true, encoding: 'utf8' })) {
+    const file = join(dir, name)
+    try { if (statSync(file).isFile()) yield [file, readFileSync(file)] } catch (e) {
+      if (process.platform !== 'win32') throw e
+    }
+  }
+}
 
 export async function launch(userData: string, startUrl = '', env: Record<string, string> = {}): Promise<{ app: ElectronApplication; ui: Page }> {
   const app = await _electron.launch({

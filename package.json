@@ -5,17 +5,16 @@
   "type": "module",
   "main": "out/main/index.js",
   "scripts": {
-    "build": "electron-vite build",
-    "start": "npm run -s build && electron-vite preview --skipBuild",
+    "build": "node scripts/build-page.mjs && electron-vite build",
+    "start": "node scripts/build-page.mjs && electron-vite build && electron-vite preview --skipBuild",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --passWithNoTests",
-    "test:app": "npm run -s build:test && playwright test",
+    "test": "node scripts/build-page.mjs && vitest run",
+    "test:app": "node scripts/build-test.mjs && playwright test",
     "shots": "playwright test -c tests/shots",
     "build:page": "node scripts/build-page.mjs",
     "contract:sync": "node scripts/sync-contract.mjs",
-    "prebuild": "npm run -s build:page",
     "build:test": "node scripts/build-test.mjs",
-    "pretest": "npm run -s build:page"
+    "postinstall": "node node_modules/electron/install.js"
   },
   "dependencies": {
     "dom-accessibility-api": "^0.7.1",
