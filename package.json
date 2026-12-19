@@ -14,7 +14,7 @@
     "build:page": "node scripts/build-page.mjs",
     "contract:sync": "node scripts/sync-contract.mjs",
     "prebuild": "npm run -s build:page",
-    "build:test": "npm run -s build:page && DHQA_HARNESS=1 electron-vite build",
+    "build:test": "node scripts/test-electron.mjs && npm run -s build:page && DHQA_HARNESS=1 electron-vite build",
     "pretest": "npm run -s build:page"
   },
   "dependencies": {

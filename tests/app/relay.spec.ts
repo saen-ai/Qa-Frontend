@@ -1,10 +1,10 @@
 import { test as base, expect, chromium, _electron, type ElectronApplication } from '@playwright/test'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { WebSocket } from 'ws'
+import { executablePath } from './electron'
 import { startFixtures } from '../fixtures/server'
 
 type Fixtures = { userData: string; electronApp: ElectronApplication; endpoint: string }
@@ -17,6 +17,7 @@ const test = base.extend<Fixtures>({
   electronApp: async ({ userData }, use) => {
     const site = await startFixtures()
     const app = await _electron.launch({
+      executablePath,
       args: ['--use-mock-keychain', 'out/main/harness.js'],
       env: { ...process.env, DHQA_USER_DATA: userData, DHQA_URLS: `${site.url}/basic.html?a ${site.url}/basic.html?b` } as Record<string, string>
     })
@@ -98,8 +99,7 @@ test('two tabs are controlled separately', async ({ endpoint }) => {
 for (const entry of ['.', 'out/main/harness.js']) {
   test(`no debugging port is open: ${entry === '.' ? 'the app' : 'while tabs are controlled'}`, async ({ userData }) => {
     const site = await startFixtures()
-    const electron = createRequire(import.meta.url)('electron') as unknown as string
-    const child = spawn(electron, ['--use-mock-keychain', entry], {
+    const child = spawn(executablePath, ['--use-mock-keychain', entry], {
       env: { ...process.env, DHQA_USER_DATA: userData, DHQA_URLS: `${site.url}/basic.html`, DHQA_START_URL: `${site.url}/basic.html` }, stdio: 'ignore'
     })
     const lines = (command: string, args: string[]) => {

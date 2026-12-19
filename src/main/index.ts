@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { toUrl } from './address'
 import { PARTITION } from './config'
 import { restoreLogins, saveLogins } from './logins'
+import { hideApp, hideWindow, quiet } from './quiet'
 import { Tabs } from './tabs'
 import { startWorkbench } from './workbench'
 
@@ -12,6 +13,7 @@ if (process.env.DHQA_USER_DATA) {
   process.on('uncaughtException', (e) => { console.error(e); app.exit(70) })
 }
 app.setName('DHQA')
+hideApp()
 
 const loginsFile = () => join(app.getPath('userData'), 'logins.bin')
 
@@ -34,7 +36,8 @@ app.whenReady().then(async () => {
   web.setPermissionCheckHandler((_wc, permission) => allowed.has(permission))
   await restoreLogins(web, loginsFile())
 
-  const win = new BaseWindow({ width: 1360, height: 900, minWidth: 820, minHeight: 520, title: 'DHQA', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 14 } })
+  const win = new BaseWindow({ width: 1360, height: 900, minWidth: 820, minHeight: 520, title: 'DHQA', show: !quiet, titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 14 } })
+  hideWindow(win)
   const ui = new WebContentsView({ webPreferences: { preload: join(import.meta.dirname, '../preload/index.cjs'), sandbox: true, contextIsolation: true } })
   win.contentView.addChildView(ui)
   const fill = () => { const { width, height } = win.getContentBounds(); ui.setBounds({ x: 0, y: 0, width, height }) }

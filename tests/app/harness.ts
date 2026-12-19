@@ -1,13 +1,15 @@
 // Test-only Electron entry: two tabs behind the real relay.
 import { app, BaseWindow, WebContentsView } from 'electron'
 import { chromium } from 'playwright-core'
+import { hideApp, hideWindow } from '../../src/main/quiet'
 import { startRelay } from '../../src/main/relay'
 
+hideApp()
 app.setPath('userData', process.env.DHQA_USER_DATA!)
 app.whenReady().then(async () => {
   const relay = await startRelay()
   const win = new BaseWindow({ width: 1000, height: 600, show: false })
-  win.showInactive()
+  hideWindow(win)
   const urls = process.env.DHQA_URLS!.split(' ')
   for (const [i, url] of urls.entries()) {
     const view = new WebContentsView({

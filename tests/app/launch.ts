@@ -1,3 +1,4 @@
+import { executablePath } from './electron'
 import { _electron, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,6 +9,7 @@ export const removeDir = (dir: string) => rmSync(dir, { recursive: true, force: 
 
 export async function launch(userData: string, startUrl = '', env: Record<string, string> = {}): Promise<{ app: ElectronApplication; ui: Page }> {
   const app = await _electron.launch({
+    executablePath,
     args: ['--use-mock-keychain', '.'],
     env: { ...process.env, DHQA_USER_DATA: userData, DHQA_START_URL: startUrl, ...env } as Record<string, string>
   })
