@@ -220,3 +220,51 @@ test('a lookup finds a record by its name, its first words, or one that was only
   }
   await expect(rig.act({ action: 'select_option', target: account, value: 'Nobody', timeoutMs: 1500 })).rejects.toThrow('"Nobody" is not an option in combobox "Account".')
 })
+
+const setPace = (rig: Rig, ms: number) => rig.app.evaluate((_e, pace) => { (globalThis as any).dhqa.control.pace = pace }, ms)
+const inTab = (rig: Rig, js: string) => rig.app.evaluate((_e, code) => {
+  const { tabs } = (globalThis as any).dhqa
+  return tabs.webContents(tabs.activeId()).executeJavaScript(code)
+}, js)
+const marks = (rig: Rig) => inTab(rig, `document.querySelectorAll('[data-dhqa-mark]').length`)
+
+test('a slow run shows the control first, then uses it', async ({ rig }) => {
+  await rig.open('/basic.html')
+  await setPace(rig, 900)
+  const started = Date.now()
+  const click = rig.act({ action: 'click', target: button('Save'), mark: '1' })
+  await expect.poll(() => marks(rig)).toBe(1)
+  expect(await inTab(rig, 'out.textContent')).toBe('')
+  await click
+  expect(Date.now() - started).toBeGreaterThan(850)
+  expect(await inTab(rig, 'out.textContent')).toBe('Saved: ')
+})
+
+test('a slow check points at what it found, and the pause does not use up the step\'s time', async ({ rig }) => {
+  await rig.open('/basic.html')
+  await setPace(rig, 700)
+  const check = rig.act({ action: 'check', check: { kind: 'field_equals', expected: '', target: box('Last Name') }, mark: '2', timeoutMs: 300 })
+  await expect.poll(() => marks(rig)).toBe(1)
+  await check
+  await rig.act({ action: 'click', target: button('Save'), timeoutMs: 300 })
+})
+
+test('stopping during a pause means the action never happens', async ({ rig }) => {
+  await rig.open('/basic.html')
+  await setPace(rig, 900)
+  const click = rig.act({ action: 'click', target: button('Save'), mark: '1' }).catch((e) => e.message)
+  await expect.poll(() => marks(rig)).toBe(1)
+  await rig.app.evaluate(() => (globalThis as any).dhqa.control.stop())
+  expect(await click).toContain('Stopped')
+  await new Promise((r) => setTimeout(r, 1200))
+  expect(await inTab(rig, 'out.textContent')).toBe('')
+})
+
+test('speeding up ends the pause straight away', async ({ rig }) => {
+  await rig.open('/basic.html')
+  await setPace(rig, 20_000)
+  const click = rig.act({ action: 'click', target: button('Save'), mark: '1' })
+  await expect.poll(() => marks(rig)).toBe(1)
+  await setPace(rig, 0)
+  await click
+})

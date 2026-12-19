@@ -45,7 +45,7 @@ export interface DhqaBridge {
   }
   sites: { list(): Promise<Site[]>; approve(url: string): Promise<void>; remove(host: string): Promise<void>; onChange(show: () => void): Off }
   secrets: { list(): Promise<{ name: string; host: string }[]>; set(name: string, host: string, value: string): Promise<void>; remove(name: string): Promise<void> }
-  runs: { start(request: RunRequest): Promise<RunResult>; onChange(show: (run: RunResult) => void): Off; openReport(runId: string): Promise<void> }
+  runs: { start(request: RunRequest): Promise<RunResult>; onChange(show: (run: RunResult) => void): Off; openReport(runId: string): Promise<void>; setPace(ms: number): void }
   activity: { onChange(show: (activity: Activity) => void): Off; answer(id: string, ok: boolean): void; stop(): void }
   pick(): Promise<Picked | null>
   cancelPick(): void

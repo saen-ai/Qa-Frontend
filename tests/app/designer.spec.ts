@@ -252,3 +252,22 @@ test('running a step while picking cancels the pick instead of getting stuck', a
   await expect(ui.locator('.step[data-state=passed]')).toHaveCount(1)
   await expect(ui.locator('.activity')).toHaveCount(0)
 })
+
+test('the speed can be changed during a run, is remembered, and the bar says what is happening', async ({ desk }) => {
+  const { ui } = desk
+  await approve(ui)
+  await create(ui)
+  await ui.getByRole('button', { name: 'Use this page' }).click()
+  await add(ui, 'Click', { Control: 'New' })
+  await add(ui, 'Check something', { 'Check that': 'A field has the value', Control: 'Last Name', Value: '' })
+  const speed = ui.getByRole('combobox', { name: 'Speed' })
+  await speed.selectOption('Slowest')
+  await ui.getByRole('button', { name: 'Run', exact: true }).click()
+  await expect(ui.locator('.activity')).toContainText('step 1 of 2: click "New"')
+  await speed.selectOption('Fast')
+  await result(ui, 'Passed.')
+  await speed.selectOption('Slow')
+  await ui.getByRole('button', { name: 'All workflows' }).click()
+  await ui.getByRole('button', { name: /create_lead/ }).first().click()
+  await expect(ui.getByRole('combobox', { name: 'Speed' }).locator('option:checked')).toHaveText('Slow')
+})

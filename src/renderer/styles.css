@@ -177,6 +177,7 @@ h1, h2, p { margin: 0 }
 .todo { margin-bottom: 10px; color: var(--wait-ink) }
 .todo summary { cursor: pointer; font-weight: 600 }
 .todo ul { margin: 6px 0 0; padding-left: 18px; list-style: disc }
+.speed { flex: none; height: 32px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; font-weight: 600 }
 .hint { color: var(--ink-soft); font-size: 12px }
 
 .stage { position: relative; min-width: 0; background: var(--bench); overflow: auto }

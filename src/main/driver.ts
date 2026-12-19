@@ -27,6 +27,8 @@ const describe = (t: Target) => `${t.role} "${t.name}"`
 export class PageDriver {
   /** Throws if the page now showing is not allowed. Control sets it before every action. */
   mark: string | null = null
+  /** How long to show a control before using it. Read while waiting, so a change takes effect at once. */
+  pace: () => number = () => 0
   private stopEvent = `dhqa-${randomBytes(8).toString('hex')}`
   confirm: () => void = () => { throw new ActionError('refused', 'This action was not checked.') }
 
@@ -129,8 +131,10 @@ export class PageDriver {
   }
 
   async waitFor(what: { text?: string; target?: Target }, ms = DEFAULT_MS): Promise<void> {
-    if (what.target) await this.find(what.target, ms)
-    else await this.attempt(this.text(what.text!).waitFor({ timeout: ms }), `"${what.text}" did not appear within ${seconds(ms)}.`, 'not_found')
+    if (what.target) return this.point(await this.find(what.target, ms))
+    const found = this.text(what.text!)
+    await this.attempt(found.waitFor({ timeout: ms }), `"${what.text}" did not appear within ${seconds(ms)}.`, 'not_found')
+    await this.point(found)
   }
 
   async check(c: Check, ms = DEFAULT_MS): Promise<void> {
@@ -139,12 +143,13 @@ export class PageDriver {
         return this.waitFor({ text: c.expected }, ms)
       case 'error_shown': {
         const found = this.page.locator(ERRORS).filter({ hasText: c.expected }).filter({ visible: true }).first()
-        return this.attempt(found.waitFor({ timeout: ms }), `No error saying "${c.expected}" appeared within ${seconds(ms)}.`, 'not_found')
+        await this.attempt(found.waitFor({ timeout: ms }), `No error saying "${c.expected}" appeared within ${seconds(ms)}.`, 'not_found')
+        return this.point(found)
       }
       case 'url_contains':
         return this.until(async () => this.url(), (url) => url.includes(c.expected), ms, (url) => `The address is ${url}, which does not contain "${c.expected}".`)
       case 'field_equals':
-        await this.find(c.target!, ms)
+        await this.point(await this.find(c.target!, ms))
         return this.until(() => this.fieldValue(c.target!), (v) => v === c.expected, ms, (v) => `${describe(c.target!)} is "${v}", not "${c.expected}".`)
     }
   }
@@ -178,6 +183,21 @@ export class PageDriver {
     if (/\/identity\/verification\//.test(this.url())) return true
     const field = this.page.locator('input[autocomplete="one-time-code"]').or(this.page.getByRole('textbox', { name: CODE_FIELD }))
     return (await field.filter({ visible: true }).count()) > 0
+  }
+
+  /** Waits for the chosen pace, and says how long that took. */
+  async pause(): Promise<number> {
+    const start = Date.now()
+    while (Date.now() - start < this.pace()) await new Promise((r) => setTimeout(r, Math.min(50, this.pace())))
+    return Date.now() - start
+  }
+
+  /** In a slow run, shows what a check or a wait has found. */
+  private async point(found: Locator): Promise<void> {
+    if (!this.mark || !this.pace()) return
+    const el = await found.elementHandle({ timeout: 500 }).catch(() => null)
+    if (el) await this.drawMark(el, this.mark).catch(() => {})
+    await this.pause()
   }
 
   async clearMark(): Promise<void> {
@@ -246,13 +266,15 @@ export class PageDriver {
    * If the page replaces the element (Lightning often does), it starts again, checks included.
    */
   private async using(t: Target, ms: number, use: (el: ElementHandle, left: number) => Promise<void>, message: string): Promise<void> {
-    const end = Date.now() + ms
+    let end = Date.now() + ms
     for (;;) {
       const left = Math.max(100, end - Date.now())
       const el = await (await this.find(t, left)).elementHandle({ timeout: left }).catch((e) => { if (e instanceof ActionError) throw e; return null })
       if (el) {
         this.confirm()
         if (this.mark) await this.drawMark(el, this.mark).catch(() => {})
+        end += await this.pause()
+        this.confirm() // the page may have changed during the pause
         try { return await use(el, left) } catch (e) {
           if (e instanceof ActionError) throw e
           if (!/not attached|context was destroyed|detached/i.test((e as Error).message)) throw new ActionError('failed', message)

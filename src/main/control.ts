@@ -55,6 +55,8 @@ export class Control extends EventEmitter {
   private queue: Promise<unknown> = Promise.resolve()
   private interrupt = new Interrupt()
   private stopped = false
+  /** Milliseconds to show each thing before acting on it. 0 is full speed. */
+  pace = 0
   private workTab: string | null = null
   private connection: { tabId: string; driver: PageDriver } | null = null
   private closing: Promise<void> = Promise.resolve()
@@ -245,13 +247,14 @@ export class Control extends EventEmitter {
     }
     driver.confirm = () => { this.guard({ action: a.action, targetName: target?.name }, driver) }
     driver.mark = a.mark ?? null
+    driver.pace = () => this.stopped ? 0 : this.pace
     this.emit('action', { action: a.action, label: this.secrets.redact(label) })
 
     const ms = a.timeoutMs
     const need = () => { if (!target) throw new ActionError('failed', `Say which control to use for ${a.action}.`); return target }
     switch (a.action) {
-      case 'open_page': await this.leave(() => driver.open(value)); return `Opened ${driver.url()}`
-      case 'reload': await this.leave(() => driver.reload()); return 'Reloaded'
+      case 'open_page': await this.leave(() => driver.open(value)); await driver.pause(); return `Opened ${driver.url()}`
+      case 'reload': await this.leave(() => driver.reload()); await driver.pause(); return 'Reloaded'
       case 'go_back': await this.leave(() => driver.back()); return 'Went back'
       case 'click': await driver.click(need(), ms); return `Clicked "${label}"`
       case 'type': {
@@ -260,7 +263,7 @@ export class Control extends EventEmitter {
         return `Typed into "${label}"`
       }
       case 'select_option': await driver.select(need(), value, ms); return `Chose "${value}" in "${label}"`
-      case 'press_key': await driver.press(value); return `Pressed ${value}`
+      case 'press_key': await driver.press(value); await driver.pause(); return `Pressed ${value}`
       case 'scroll': await driver.scroll(value !== 'up'); return 'Scrolled'
       case 'wait_for': await driver.waitFor(target ? { target } : { text: value }, ms); return 'It appeared'
       case 'check':
@@ -288,6 +291,7 @@ export class Control extends EventEmitter {
   }
 
   private guard(info: { action: string; targetName?: string; destination?: string }, driver: PageDriver) {
+    if (this.stopped) throw new ActionError('stopped', 'Stopped by the owner.')
     const decision = this.policy.decide({ action: info.action, targetName: info.targetName, url: info.destination ?? driver.url() })
     if (decision.kind === 'refuse') throw new ActionError('refused', decision.reason)
     return decision

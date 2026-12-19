@@ -13,6 +13,9 @@ import { WorkflowRunner } from './runner'
 import { Secrets } from './secrets'
 import type { Tabs } from './tabs'
 
+const VERBS: Record<string, string> = {
+  open_page: 'open', click: 'click', type: 'type into', select_option: 'choose in', press_key: 'press a key', wait_for: 'wait for', reload: 'reload the page', check: 'check', save_output: 'save a value'
+}
 const isBusy = (status: RunResult['status']) => status === 'running' || status === 'waiting_for_human'
 
 /** Joins the tabs, safety gate, engine and backend to the screens. */
@@ -28,12 +31,13 @@ export function startWorkbench(tabs: Tabs, dataDir: string, send: (channel: stri
   let question: { id: string; reason: string } | null = null
   let waiting = ''
   let running = ''
+  let doing = ''
   let picking = false
   let recording = false
   const activity = (): Activity =>
     question ? { kind: 'ask', id: question.id, text: question.reason }
       : waiting ? { kind: 'waiting', text: waiting }
-        : running ? { kind: 'running', text: running }
+        : running ? { kind: 'running', text: doing ? `${running}: ${doing}` : running }
           : picking ? { kind: 'picking', text: 'Click something on the page, or press Esc to cancel' }
             : recording ? { kind: 'recording', text: 'Recording. Do the task on the page as you normally would.' }
               : { kind: 'idle' }
@@ -53,6 +57,11 @@ export function startWorkbench(tabs: Tabs, dataDir: string, send: (channel: stri
     send('tabs:changed', tabStates())
   }
   tabs.on('changed', () => send('tabs:changed', tabStates()))
+  control.on('action', ({ action, label }) => {
+    if (!running) return
+    doing = `${VERBS[action] ?? action}${label ? ` "${label}"` : ''}`
+    refresh()
+  })
   control.on('ask', (q) => { question = q; refresh() })
   control.on('answered', () => { question = null; refresh() })
   control.on('waiting', ({ reason }) => { waiting = reason; refresh() })
@@ -93,7 +102,7 @@ export function startWorkbench(tabs: Tabs, dataDir: string, send: (channel: stri
   runner.on('changed', (run: RunResult) => {
     const busy = isBusy(run.status)
     running = busy ? `DHQA is working on step ${Math.min(run.steps.length + 1, totals.get(run.run_id)!)} of ${totals.get(run.run_id)}` : ''
-    if (!busy) waiting = ''
+    if (!busy) waiting = doing = ''
     refresh()
     const show = () => send('runs:changed', run)
     // Save a finished run first, so the screens see the workflow as tested straight away.
@@ -114,7 +123,7 @@ export function startWorkbench(tabs: Tabs, dataDir: string, send: (channel: stri
     if (isPartial) partial.add(id)
     control.allow() // the owner pressed Run
     const run = runner.start(workflow, values, id, { library, from, to })
-    running = `DHQA is working on step 1 of ${totals.get(id)}`
+    if (!running) running = `DHQA is working on step 1 of ${totals.get(id)}`
     refresh()
     if (!isPartial) await save(run)
     return run
@@ -125,6 +134,7 @@ export function startWorkbench(tabs: Tabs, dataDir: string, send: (channel: stri
     tabs.open(pathToFileURL(file).href)
   })
 
+  ipcMain.on('runs:pace', (_e, ms: number) => { control.pace = Math.min(10_000, Math.max(0, Number(ms) || 0)) })
   ipcMain.on('activity:answer', (_e, id: string, ok: boolean) => control.answer(id, ok))
   ipcMain.on('activity:stop', () => control.stop())
 

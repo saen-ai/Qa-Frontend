@@ -223,6 +223,7 @@ export function Designer({ workflow, workflows, activeTab, recording, onSaved, o
         {problems.length > 0 && <details className="todo"><summary>{problems.length} {problems.length === 1 ? 'thing' : 'things'} to fix before it can run</summary><ul>{problems.map((p) => <li key={p}>{friendly(p, draft.steps)}</li>)}</ul></details>}
         <div className="foot-row">
           <button className="button" disabled={locked || problems.length > 0} onClick={() => start()}><Icon name="play" />Run</button>
+          <Speed />
           {run && !busy && run.report_path && <button className="button quiet" onClick={() => dhqa.runs.openReport(run.run_id).catch((e) => setError(e.message))}>View report</button>}
           <span className="grow" />
           {saved.status === 'draft' && <span className="hint">Publish after it passes</span>}
@@ -231,6 +232,17 @@ export function Designer({ workflow, workflows, activeTab, recording, onSaved, o
       </footer>
     </section>
   )
+}
+
+const SPEEDS: [string, number][] = [['Fast', 0], ['Slow', 1000], ['Slowest', 2500]]
+
+/** Works during a run too, so the owner can slow down for the interesting part. */
+function Speed() {
+  const [pace, setPace] = useState(() => Number(localStorage.getItem('pace')) || 0)
+  useEffect(() => { dhqa.runs.setPace(pace); localStorage.setItem('pace', String(pace)) }, [pace])
+  return <select className="speed" aria-label="Speed" title="How fast DHQA works" value={pace} onChange={(e) => setPace(Number(e.target.value))}>
+    {SPEEDS.map(([label, ms]) => <option key={label} value={ms}>{label}</option>)}
+  </select>
 }
 
 /** Problems name steps by their hidden ID; people see step numbers. */

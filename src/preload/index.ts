@@ -34,7 +34,7 @@ const bridge: DhqaBridge = {
     onChange: (show) => listen('sites:changed', show)
   },
   secrets: { list: () => ask('secrets:list'), set: (name, host, value) => ask('secrets:set', name, host, value), remove: (name) => ask('secrets:remove', name) },
-  runs: { start: (request) => ask('runs:start', request), onChange: (show) => listen('runs:changed', show), openReport: (id) => ask('runs:report', id) },
+  runs: { start: (request) => ask('runs:start', request), onChange: (show) => listen('runs:changed', show), openReport: (id) => ask('runs:report', id), setPace: tell('runs:pace') },
   activity: { onChange: (show) => listen('activity', show), answer: tell('activity:answer'), stop: tell('activity:stop') },
   pick: () => ask('pick'),
   cancelPick: tell('pick:cancel'),
