@@ -23,6 +23,12 @@ function basicEnv(): Record<string, string> {
   return { ...kept, PATH, LANG: 'en_US.UTF-8', PYTHONUTF8: '1' }
 }
 
+/** On Windows, setup has already installed the backend, and a freshly installed uv is often not on the Path yet. */
+function startCommand(dir: string): string[] {
+  const installed = join(dir, '.venv', 'Scripts', 'dhqa-backend.exe')
+  return process.platform === 'win32' && existsSync(installed) ? [installed] : ['uv', 'run', '--frozen', 'dhqa-backend']
+}
+
 /** Starts the Python backend and talks to it. Its address and token never leave the main process. */
 export class Backend extends EventEmitter {
   private child: ChildProcess | null = null
@@ -32,7 +38,7 @@ export class Backend extends EventEmitter {
   private errors = ''
   private current: BackendState = { status: 'starting', message: 'Starting the workflow library…' }
 
-  constructor(private dir: string, private dataDir: string, private command = ['uv', 'run', '--frozen', 'dhqa-backend'], private waitMs = 60_000) { super() }
+  constructor(private dir: string, private dataDir: string, private command = startCommand(dir), private waitMs = 60_000) { super() }
 
   state(): BackendState { return this.current }
 
